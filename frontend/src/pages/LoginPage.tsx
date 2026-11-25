@@ -32,6 +32,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, initialErr
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [mailEnabled, setMailEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -42,6 +43,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, initialErr
     fetchAppConfig()
       .then((config) => {
         setGoogleEnabled(config.googleEnabled);
+        setMailEnabled(config.mailEnabled);
         if (config.missingSettings.includes('GOOGLE_REDIRECT_URI')) {
           setError('Google OAuth chưa được bật: hãy cấu hình callback HTTPS chính xác và đăng ký cùng URL đó trong Google Cloud Console.');
         }
@@ -205,6 +207,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, initialErr
 
           {mode === 'forgot' && (
             <form onSubmit={handleRequestCode} className="space-y-4">
+              {!mailEnabled && (
+                <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  Chưa cấu hình gửi email trên Cloudflare Pages. Quản trị viên cần thiết lập RESEND_API_KEY và MAIL_FROM.
+                </p>
+              )}
               <label className="block text-xs font-semibold text-slate-700">
                 Email hoặc mã sinh viên
                 <input
@@ -215,7 +222,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, initialErr
                   className="mt-1 w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800"
                 />
               </label>
-              <button disabled={loading} className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm disabled:opacity-50">
+              <button disabled={loading || !mailEnabled} className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm disabled:opacity-50">
                 {loading ? 'Đang gửi mã...' : 'Gửi mã xác nhận'}
               </button>
               <button type="button" onClick={() => goTo('login')} className="w-full text-xs text-slate-600 flex justify-center items-center gap-1">

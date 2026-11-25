@@ -34,7 +34,11 @@ function errorResponse(error) {
         : 500;
     return json({
         success: false,
-        error: status >= 500 ? "Đã xảy ra lỗi máy chủ." : error.message,
+        error: error.providerStatus
+            ? "Resend từ chối gửi email. Kiểm tra RESEND_API_KEY và MAIL_FROM đã được xác minh với Resend."
+            : status >= 500
+                ? "Đã xảy ra lỗi máy chủ."
+                : error.message,
     }, status);
 }
 
@@ -431,7 +435,7 @@ async function handleForgotPassword(request, env) {
     if (!env.RESEND_API_KEY || !env.MAIL_FROM) {
         return json({
             success: false,
-            error: "Chức năng email chưa được cấu hình cho production.",
+            error: "Email chưa được cấu hình trên Cloudflare Pages. Cần thiết lập RESEND_API_KEY và MAIL_FROM.",
         }, 503);
     }
     const { identifier } = await readJson(request);
@@ -439,12 +443,6 @@ async function handleForgotPassword(request, env) {
         return json({
             success: false,
             error: "Vui lòng nhập email hoặc mã sinh viên hợp lệ.",
-        }, 400);
-    }
-    if (!/^Sinh viên DEMO \d{3,}$/i.test(body.full_name.trim())) {
-        return json({
-            success: false,
-            error: "Tên trong chế độ DEMO phải theo dạng “Sinh viên DEMO 061”.",
         }, 400);
     }
     const record = await getUserByIdentifier(env, identifier.trim());
@@ -610,7 +608,7 @@ async function handleAdmin(request, env, url, method, userId) {
         if (!env.RESEND_API_KEY || !env.MAIL_FROM) {
             return json({
                 success: false,
-                error: "Chưa cấu hình email gửi mật khẩu cho production.",
+                error: "Email chưa được cấu hình trên Cloudflare Pages. Cần thiết lập RESEND_API_KEY và MAIL_FROM.",
             }, 503);
         }
         const { email, name, role, studentId } = await readJson(request);
@@ -1111,7 +1109,13 @@ export async function handlePublicApiRequest(context) {
     try {
         return await handleRequest(context);
     } catch (error) {
-        console.error("Pages API request failed:", error.name || "Error");
+        console.error(
+            "Pages API request failed:",
+            error.name || "Error",
+            Number.isInteger(error.providerStatus)
+                ? `Email provider HTTP ${error.providerStatus}`
+                : "",
+        );
         return errorResponse(error);
     }
 }

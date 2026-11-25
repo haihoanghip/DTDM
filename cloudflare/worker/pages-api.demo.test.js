@@ -18,6 +18,98 @@ const user = {
 };
 const demoSeedRecords = createDemoSeedRecords();
 
+test("forgot-password reports the required Pages email configuration", async () => {
+    const env = {
+        DB: {
+            prepare() {
+                const statement = {
+                    bind() {
+                        return statement;
+                    },
+                    run: async () => ({ meta: { changes: 1 } }),
+                    first: async () => ({ request_count: 1 }),
+                };
+                return statement;
+            },
+        },
+    };
+    const response = await handlePublicApiRequest({
+        request: new Request("https://eduinsight.pages.dev/api/auth/forgot-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ identifier: "student@example.test" }),
+        }),
+        env,
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 503);
+    assert.match(body.error, /RESEND_API_KEY/);
+    assert.match(body.error, /MAIL_FROM/);
+});
+
+test("forgot-password handles successful and rejected Resend delivery", async () => {
+    const account = {
+        id: "reset-user",
+        email: "student@example.test",
+        name: "Test Student",
+        status: "active",
+    };
+    const env = {
+        RESEND_API_KEY: "test-resend-key",
+        MAIL_FROM: "EduInsight <noreply@example.test>",
+        SESSION_SECRET: "forgot-password-test-secret-with-more-than-32-bytes",
+        DB: {
+            prepare(sql) {
+                const statement = {
+                    bind() {
+                        return statement;
+                    },
+                    run: async () => ({ meta: { changes: 1 } }),
+                    first: async () => sql.includes("FROM users")
+                        ? account
+                        : { request_count: 1 },
+                };
+                return statement;
+            },
+        },
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(null, { status: 200 });
+
+    try {
+        const response = await handlePublicApiRequest({
+            request: new Request("https://eduinsight.pages.dev/api/auth/forgot-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ identifier: account.email }),
+            }),
+            env,
+        });
+        const body = await response.json();
+
+        assert.equal(response.status, 200);
+        assert.equal(body.success, true);
+
+        globalThis.fetch = async () => new Response(null, { status: 422 });
+        const rejectedResponse = await handlePublicApiRequest({
+            request: new Request("https://eduinsight.pages.dev/api/auth/forgot-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ identifier: account.email }),
+            }),
+            env,
+        });
+        const rejectedBody = await rejectedResponse.json();
+
+        assert.equal(rejectedResponse.status, 502);
+        assert.match(rejectedBody.error, /Resend/);
+        assert.match(rejectedBody.error, /MAIL_FROM/);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
 async function requestAsAdmin(
     path,
     {

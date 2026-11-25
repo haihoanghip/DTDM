@@ -17,6 +17,7 @@ storage/r2/
 .env
 .env.local
 .env.*.local
+.dev.vars
 *.pem
 
 # Python & ML cache

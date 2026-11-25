@@ -13,6 +13,7 @@ import {
   HelpCircle,
   ExternalLink
 } from 'lucide-react';
+import { AccountManagement } from '../components/AccountManagement';
 
 export const SystemSettings: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'cloudflare' | 'roles' | 'about'>('cloudflare');
@@ -157,6 +158,7 @@ export const SystemSettings: React.FC = () => {
 
       {/* Tab 2: Roles and Accounts */}
       {activeTab === 'roles' && (
+        <>
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-6">
           <div>
             <h3 className="text-base font-bold text-slate-800 mb-1">Ma trận phân quyền (Role-Based Access Control)</h3>
@@ -265,6 +267,8 @@ export const SystemSettings: React.FC = () => {
             </table>
           </div>
         </div>
+        <AccountManagement />
+        </>
       )}
 
       {/* Tab 3: About & Version info */}

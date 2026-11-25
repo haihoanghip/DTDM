@@ -47,6 +47,30 @@ npm run build
 npm start
 ```
 
+## Cấu hình email đặt lại mật khẩu trên production
+
+Ứng dụng gửi mã đặt lại mật khẩu qua Resend. Cloudflare Pages không tự đọc
+file `.env` ở máy phát triển; cần cấu hình hai biến sau trên dự án Pages
+`eduinsight`:
+
+- `RESEND_API_KEY`: API key tạo trong Resend.
+- `MAIL_FROM`: địa chỉ gửi thuộc domain đã xác minh với Resend, ví dụ
+  `Learnwise <noreply@ten-mien-cua-ban.vn>`.
+
+Chạy tại thư mục dự án. Wrangler sẽ yêu cầu nhập từng giá trị; không đưa API
+key vào lệnh, GitHub, mã nguồn hoặc tin nhắn:
+
+``` powershell
+npx wrangler pages secret put RESEND_API_KEY --project-name=eduinsight
+npx wrangler pages secret put MAIL_FROM --project-name=eduinsight
+```
+
+Sau khi thêm secrets, triển khai lại Cloudflare Pages để áp dụng cấu hình.
+Nếu dùng `wrangler pages dev` cục bộ, đặt hai biến trong
+`frontend\.dev.vars` (file này không được commit). Địa chỉ Gmail cá nhân
+không thể dùng làm người gửi Resend trừ khi domain đó được xác minh; hãy
+dùng sender address thuộc domain đã xác minh.
+
 ## Tải code mới nhất của nhóm từ GitHub
 
 Khi một thành viên trong nhóm đã sửa code, commit và push lên GitHub,

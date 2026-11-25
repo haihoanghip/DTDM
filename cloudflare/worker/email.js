@@ -16,6 +16,7 @@ async function sendEmail(env, to, subject, text) {
     if (!response.ok) {
         const error = new Error("Email provider rejected the message.");
         error.status = response.status === 429 ? 503 : 502;
+        error.providerStatus = response.status;
         throw error;
     }
 }
