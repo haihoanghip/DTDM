@@ -1,14 +1,14 @@
 // frontend/src/pages/DataManagement.tsx
 import React, { useState, useEffect } from 'react';
 import { importData, fetchImportHistory } from '../api';
-import { 
-  UploadCloud, 
-  FileText, 
-  Download, 
-  CheckCircle, 
-  AlertTriangle, 
-  Clock, 
-  RefreshCw, 
+import {
+  UploadCloud,
+  FileText,
+  Download,
+  CheckCircle,
+  AlertTriangle,
+  Clock,
+  RefreshCw,
   Database,
   Cloud,
   Check
@@ -93,8 +93,8 @@ export const DataManagement: React.FC<DataManagementProps> = ({ onNavigateToStud
   };
 
   const handleDownloadSample = () => {
-    const sampleCsv = 
-`student_id,full_name,class_name,attendance_rate,study_hours,assignment_score,quiz_score,completion_rate,previous_score,final_score
+    const sampleCsv =
+      `student_id,full_name,class_name,attendance_rate,study_hours,assignment_score,quiz_score,completion_rate,previous_score,final_score
 SV2026_501,Trần Văn An,K19-CNTT01,0.95,16.5,8.5,8.0,0.90,8.2,8.4
 SV2026_502,Lê Thị Bình,K19-CNTT01,0.70,8.0,5.5,5.0,0.65,6.0,5.2
 SV2026_503,Phạm Đức Cường,K19-CNTT02,0.85,14.0,7.0,7.5,0.80,7.0,7.3
@@ -112,11 +112,11 @@ SV2026_505,Vũ Thị Hà,K19-KTPM01,0.90,15.0,8.0,8.5,0.88,8.0,8.2`;
   };
 
   const handleExecuteImport = async () => {
-    if (parsedRows.length === 0) return;
+    if (!file || parsedRows.length === 0) return;
     setImporting(true);
     setImportError(null);
     try {
-      const res = await importData(parsedRows, file?.name || 'import.csv');
+      const res = await importData(file);
       if (res.success) {
         setImportResult(res);
         setParsedRows([]);
