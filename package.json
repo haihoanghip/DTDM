@@ -17,6 +17,7 @@
     "deploy": "npm run build && npm run pages:deploy"
   },
   "dependencies": {
+    "jose": "^6.2.18",
     "scrypt-js": "^3.0.1"
   },
   "devDependencies": {
