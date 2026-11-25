@@ -1,7 +1,7 @@
 // frontend/src/pages/DashboardOverview.tsx
 import React, { useEffect, useState } from 'react';
-import { fetchOverview } from '../api';
-import { DashboardOverview as DashboardData, PageId } from '../types';
+import { fetchOverview, getErrorMessage } from '../api';
+import { DashboardOverview as DashboardData } from '../types';
 import { 
   Users, 
   BookOpen, 
@@ -11,7 +11,6 @@ import {
   ArrowUpRight, 
   Filter, 
   RefreshCw,
-  TrendingUp,
   AlertCircle
 } from 'lucide-react';
 import { 
@@ -56,8 +55,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       } else {
         setError(res.error || 'Không thể tải dữ liệu');
       }
-    } catch (err: any) {
-      setError(err.message || 'Lỗi kết nối tới máy chủ Cloudflare Workers');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Lỗi kết nối tới máy chủ Cloudflare Workers'));
     } finally {
       setLoading(false);
     }
@@ -71,7 +70,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-3">
         <RefreshCw className="w-8 h-8 text-blue-600 animate-spin" />
-        <p className="text-sm font-medium text-slate-500">Đang tải số liệu từ Cloudflare D1...</p>
+        <p className="text-sm font-medium text-slate-500">Đang tải số liệu Dashboard...</p>
       </div>
     );
   }
@@ -117,17 +116,27 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
   return (
     <div className="space-y-6">
+      {data?.data_mode === 'synthetic_demo' && (
+        <div
+          role="note"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          <strong className="font-bold">DEMO — Dữ liệu giả lập.</strong>
+          {' '}Các số liệu được tạo tự động để minh họa, không phải hồ sơ hoặc kết quả học tập thật và không dùng để đánh giá sinh viên.
+        </div>
+      )}
+
       {/* Filter Bar */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center space-x-2 text-xs sm:text-sm font-semibold text-slate-700">
-          <Filter className="w-4 h-4 text-blue-600 shrink-0" />
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center space-x-2 text-sm font-semibold text-slate-700">
+          <Filter className="w-4 h-4 text-blue-600" />
           <span>Bộ lọc dữ liệu:</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={selectedClass}
             onChange={(e) => setSelectedClass(e.target.value)}
-            className="flex-1 sm:flex-none px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           >
             <option value="">Tất cả các lớp &amp; khoa</option>
             <optgroup label="Lọc theo Khóa học">
@@ -156,7 +165,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           <select
             value={selectedCourse}
             onChange={(e) => setSelectedCourse(e.target.value)}
-            className="flex-1 sm:flex-none px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           >
             <option value="">Tất cả môn học</option>
             {data?.filter_options.courses.map(crs => (
@@ -167,96 +176,104 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           <button
             onClick={loadData}
             title="Làm mới số liệu"
-            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors shrink-0"
+            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* KPI Cards Grid - Responsive & Clean */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+      {data?.total_students === 0 && (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
+          Chưa có dữ liệu học tập trong hệ thống. Dashboard đang hiển thị số liệu rỗng; cần thêm dữ liệu sinh viên trước khi có thống kê.
+        </div>
+      )}
+
+      {/* KPI Cards Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Card 1: Tổng số sinh viên */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-tight">Tổng sinh viên</span>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="text-xs font-semibold text-slate-500 uppercase">Tổng sinh viên</span>
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+              <Users className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-2">{data?.total_students}</p>
-          <div className="flex items-center text-[11px] sm:text-xs text-slate-500 mt-1 font-medium">
-            <span>Toàn hệ thống</span>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{data?.total_students}</p>
+          <div className="text-xs text-slate-500 mt-1 font-medium">
+            {data?.total_students ? 'Đã có dữ liệu' : 'Chưa có dữ liệu'}
           </div>
         </div>
 
         {/* Card 2: Khóa học */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-tight">Số môn học</span>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="text-xs font-semibold text-slate-500 uppercase">Số môn học</span>
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <BookOpen className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-2">{data?.total_courses}</p>
-          <div className="text-[11px] sm:text-xs text-slate-500 mt-1 font-medium">Học kỳ 1</div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{data?.total_courses}</p>
+          <div className="text-xs text-slate-500 mt-1 font-medium">Học kỳ 1 (2026-2027)</div>
         </div>
 
         {/* Card 3: Điểm trung bình */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-tight">Điểm TB</span>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-              <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="text-xs font-semibold text-slate-500 uppercase">Điểm trung bình</span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Award className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-2">{data?.average_score}<span className="text-xs sm:text-sm font-normal text-slate-400">/10</span></p>
-          <div className="text-[11px] sm:text-xs text-emerald-600 mt-1 font-medium">Trung bình khóa</div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{data?.average_score}<span className="text-sm font-normal text-slate-400">/10</span></p>
+          <div className="text-xs text-emerald-600 mt-1 font-medium">Toàn hệ thống</div>
         </div>
 
         {/* Card 4: Tỷ lệ đạt môn */}
-        <div className="bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-tight">Tỷ lệ đạt môn</span>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-              <CheckCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="text-xs font-semibold text-slate-500 uppercase">Tỷ lệ đạt môn</span>
+            <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
+              <CheckCircle className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-2">{data?.pass_rate}%</p>
-          <div className="text-[11px] sm:text-xs text-slate-500 mt-1 font-medium">≥ 5.0 điểm</div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{data?.pass_rate}%</p>
+          <div className="text-xs text-slate-500 mt-1 font-medium">≥ 5.0 điểm cuối kỳ</div>
         </div>
 
         {/* Card 5: Sinh viên có nguy cơ */}
-        <div className="col-span-2 sm:col-span-1 bg-white p-3.5 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-500 uppercase tracking-tight">Nguy cơ học tập</span>
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span className="text-xs font-semibold text-slate-500 uppercase">
+              {data?.data_mode === 'synthetic_demo' ? 'Nguy cơ học tập (DEMO)' : 'Nguy cơ học tập'}
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
+              <AlertTriangle className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-xl sm:text-2xl font-bold text-red-600 mt-2">{highRiskCount}</p>
-          <div className="text-[11px] sm:text-xs text-red-500 mt-1 font-medium">Cần hỗ trợ sớm</div>
+          <p className="text-2xl font-bold text-red-600 mt-2">{highRiskCount}</p>
+          <div className="text-xs text-red-500 mt-1 font-medium">Cần hỗ trợ can thiệp</div>
         </div>
       </div>
 
       {/* Charts Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Biểu đồ phân bố điểm số */}
-        <div className="lg:col-span-2 bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs">
+        <div className="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-slate-800">Phân bố điểm cuối kỳ</h3>
+              <h3 className="text-base font-bold text-slate-800">Phân bố điểm cuối kỳ</h3>
               <p className="text-xs text-slate-500">Số lượng sinh viên theo từng thang điểm chuẩn</p>
             </div>
           </div>
-          <div className="h-56 sm:h-64">
+          <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={scoreDistChartData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-5} textAnchor="end" />
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip
-                  formatter={(value: any) => [`${value} sinh viên`, 'Số lượng']}
+                  formatter={(value) => [`${value} sinh viên`, 'Số lượng']}
                   contentStyle={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
                 />
                 <Bar dataKey="count" radius={[6, 6, 0, 0]} />
@@ -266,18 +283,22 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         </div>
 
         {/* Biểu đồ tỷ lệ rủi ro */}
-        <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200/90 shadow-2xs flex flex-col">
-          <h3 className="text-sm sm:text-base font-bold text-slate-800 mb-1">Mức độ rủi ro học tập</h3>
-          <p className="text-xs text-slate-500 mb-3">Phân loại bởi Machine Learning</p>
-          <div className="h-52 sm:h-56 flex-1">
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs flex flex-col">
+          <h3 className="text-base font-bold text-slate-800 mb-1">Mức độ rủi ro học tập</h3>
+          <p className="text-xs text-slate-500 mb-4">
+            {data?.data_mode === 'synthetic_demo'
+              ? 'Phân loại minh họa từ dữ liệu giả lập.'
+              : 'Phân loại bởi mô hình Machine Learning'}
+          </p>
+          <div className="h-56 flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={riskPieData}
                   cx="50%"
                   cy="50%"
-                  innerRadius={45}
-                  outerRadius={70}
+                  innerRadius={50}
+                  outerRadius={75}
                   paddingAngle={4}
                   dataKey="value"
                 >
@@ -286,7 +307,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                   ))}
                 </Pie>
                 <Tooltip
-                  formatter={(value: any) => [`${value} sinh viên`, 'Số lượng']}
+                  formatter={(value) => [`${value} sinh viên`, 'Số lượng']}
                   contentStyle={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px' }}
                 />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '12px' }} />
@@ -300,8 +321,16 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-slate-800">Danh sách sinh viên cần hỗ trợ can thiệp</h3>
-            <p className="text-xs text-slate-500">Các sinh viên có điểm dự đoán dưới 6.0 hoặc xếp loại Nguy cơ cao</p>
+            <h3 className="text-base font-bold text-slate-800">
+              {data?.data_mode === 'synthetic_demo'
+                ? 'Danh sách sinh viên DEMO cần hỗ trợ giả lập'
+                : 'Danh sách sinh viên cần hỗ trợ can thiệp'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {data?.data_mode === 'synthetic_demo'
+                ? 'Các trường hợp minh họa được tạo tự động, không tương ứng với sinh viên thật.'
+                : 'Các sinh viên có điểm dự đoán dưới 6.0 hoặc xếp loại Nguy cơ cao'}
+            </p>
           </div>
           <span className="px-2.5 py-1 bg-red-50 text-red-700 text-xs font-semibold rounded-full border border-red-100">
             {data?.students_needing_support.length || 0} trường hợp
@@ -356,18 +385,24 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                       </span>
                     </td>
                     <td className="px-5 py-3.5 text-right space-x-2">
-                      <button
-                        onClick={() => onNavigateToStudent(student.student_id)}
-                        className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
-                      >
-                        Hồ sơ
-                      </button>
-                      <button
-                        onClick={() => onNavigateToPath(student.student_id)}
-                        className="text-xs px-2 py-1 bg-blue-50 text-blue-700 rounded hover:bg-blue-100 font-semibold transition-colors"
-                      >
-                        Lộ trình
-                      </button>
+                      {data?.data_mode === 'synthetic_demo' ? (
+                        <span className="text-xs text-slate-400">Chỉ minh họa</span>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => onNavigateToStudent(student.student_id)}
+                            className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                          >
+                            Hồ sơ
+                          </button>
+                          <button
+                            onClick={() => onNavigateToPath(student.student_id)}
+                            className="text-xs px-2 py-1 bg-blue-50 text-blue-700 rounded hover:bg-blue-100 font-semibold transition-colors"
+                          >
+                            Lộ trình
+                          </button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))

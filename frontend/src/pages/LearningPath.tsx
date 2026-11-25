@@ -1,6 +1,6 @@
 // frontend/src/pages/LearningPath.tsx
 import React, { useState, useEffect } from 'react';
-import { fetchLearningPath, updatePathStatus, fetchStudents } from '../api';
+import { fetchLearningPath, updatePathStatus, fetchStudents, getErrorMessage } from '../api';
 import { LearningPathItem, Student } from '../types';
 import { 
   Compass, 
@@ -17,42 +17,55 @@ import {
 
 interface LearningPathProps {
   initialStudentId?: string;
+  isStudent?: boolean;
 }
 
-export const LearningPath: React.FC<LearningPathProps> = ({ initialStudentId }) => {
-  const [studentId, setStudentId] = useState<string>(initialStudentId || 'SV2026_001');
+export const LearningPath: React.FC<LearningPathProps> = ({ initialStudentId, isStudent = false }) => {
+  const [studentId, setStudentId] = useState<string>(initialStudentId || '');
   const [studentList, setStudentList] = useState<Student[]>([]);
   const [pathItems, setPathItems] = useState<LearningPathItem[]>([]);
+  const [dataMode, setDataMode] = useState<'synthetic_demo' | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Tải danh sách gợi ý sinh viên để chọn nhanh
+    if (initialStudentId) setStudentId(initialStudentId);
+    if (isStudent || initialStudentId) return;
     fetchStudents({ limit: 50 }).then(res => {
       if (res.success && res.students.length > 0) {
         setStudentList(res.students);
-        if (!initialStudentId && res.students[0]) {
+        if (res.students[0]) {
           setStudentId(res.students[0].student_id);
         }
       }
+    }).catch((cause: unknown) => {
+      setError(getErrorMessage(cause, 'Không thể tải danh sách sinh viên.'));
+      setLoading(false);
     });
-  }, [initialStudentId]);
+  }, [initialStudentId, isStudent]);
 
   useEffect(() => {
     if (studentId) {
       loadPath(studentId);
+    } else {
+      setLoading(false);
     }
   }, [studentId]);
 
   const loadPath = async (id: string) => {
     setLoading(true);
+    setError(null);
+    setDataMode(null);
+    setPathItems([]);
     try {
       const res = await fetchLearningPath(id);
       if (res.success) {
         setPathItems(res.learning_path || []);
+        setDataMode(res.data_mode || null);
       }
-    } catch (err) {
-      console.error(err);
+    } catch (cause) {
+      setError(getErrorMessage(cause, 'Không thể tải lộ trình học tập.'));
     } finally {
       setLoading(false);
     }
@@ -66,9 +79,9 @@ export const LearningPath: React.FC<LearningPathProps> = ({ initialStudentId }) 
         await updatePathStatus(item.path_id, nextStatus);
       }
       // Cập nhật state local
-      setPathItems(prev => prev.map(p => p.topic_name === item.topic_name ? { ...p, status: nextStatus } : p));
+      setPathItems(prev => prev.map(p => p.path_id === item.path_id ? { ...p, status: nextStatus } : p));
     } catch (err) {
-      alert('Không thể cập nhật trạng thái');
+      alert(getErrorMessage(err, 'Không thể cập nhật trạng thái.'));
     } finally {
       setUpdatingId(null);
     }
@@ -87,12 +100,16 @@ export const LearningPath: React.FC<LearningPathProps> = ({ initialStudentId }) 
           </div>
           <div>
             <h3 className="text-sm font-bold text-slate-800">Cá nhân hóa lộ trình học tập</h3>
-            <p className="text-xs text-slate-500">Được sinh tự động dựa trên kết quả kiểm tra từng chủ đề</p>
+            <p className="text-xs text-slate-500">
+              {dataMode === 'synthetic_demo'
+                ? 'Lộ trình DEMO được xây dựng từ điểm mô phỏng; không dùng để đánh giá sinh viên thật.'
+                : 'Được sinh tự động dựa trên kết quả kiểm tra từng chủ đề'}
+            </p>
           </div>
         </div>
 
-        {/* Student Picker */}
-        <div className="flex items-center space-x-3">
+        {/* Staff can select a student; students are fixed to their own account. */}
+        {!isStudent && <div className="flex items-center space-x-3">
           <label className="text-xs font-semibold text-slate-600">Chọn sinh viên:</label>
           <select
             value={studentId}
@@ -101,35 +118,43 @@ export const LearningPath: React.FC<LearningPathProps> = ({ initialStudentId }) 
           >
             {studentList.map(s => (
               <option key={s.student_id} value={s.student_id}>
-                {s.student_id} - {s.full_name} ({s.class_name})
+                {s.student_id} - {s.full_name}{s.class_name ? ` (${s.class_name})` : ''}
               </option>
             ))}
           </select>
-        </div>
+        </div>}
       </div>
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {dataMode === 'synthetic_demo' && (
+        <p role="note" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Dữ liệu lộ trình là dữ liệu mô phỏng DEMO, không phải kết quả học tập thật.
+        </p>
+      )}
 
       {/* Progress Card */}
-      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex items-center justify-between mb-2">
-          <div>
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tiến độ hoàn thành lộ trình</span>
-            <div className="text-xl font-bold text-slate-900 mt-0.5">
-              Đã hoàn thành {completedCount} / {pathItems.length} chủ đề ({progressPercent}%)
+      {!error && (
+        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tiến độ hoàn thành lộ trình</span>
+              <div className="text-xl font-bold text-slate-900 mt-0.5">
+                Đã hoàn thành {completedCount} / {pathItems.length} chủ đề ({progressPercent}%)
+              </div>
             </div>
+            <span className="px-3 py-1 bg-blue-50 text-blue-700 font-bold text-sm rounded-full border border-blue-100">
+              Học kỳ 1 • Điện toán đám mây
+            </span>
           </div>
-          <span className="px-3 py-1 bg-blue-50 text-blue-700 font-bold text-sm rounded-full border border-blue-100">
-            Học kỳ 1 • Điện toán đám mây
-          </span>
-        </div>
 
-        {/* Progress Bar */}
-        <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden mt-3">
-          <div 
-            className="bg-blue-600 h-3 rounded-full transition-all duration-300"
-            style={{ width: `${progressPercent}%` }}
-          ></div>
+          {/* Progress Bar */}
+          <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden mt-3">
+            <div
+              className="bg-blue-600 h-3 rounded-full transition-all duration-300"
+              style={{ width: `${progressPercent}%` }}
+            ></div>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Learning Items List */}
       <div className="space-y-4">
@@ -138,7 +163,7 @@ export const LearningPath: React.FC<LearningPathProps> = ({ initialStudentId }) 
             <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-600 mb-2" />
             <span className="text-sm text-slate-500 font-medium">Đang xây dựng lộ trình thích ứng...</span>
           </div>
-        ) : pathItems.length === 0 ? (
+        ) : error ? null : pathItems.length === 0 ? (
           <div className="bg-white p-12 text-center rounded-xl border border-slate-200 text-slate-400">
             Chưa có chủ đề nào trong lộ trình của sinh viên này.
           </div>

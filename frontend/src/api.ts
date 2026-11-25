@@ -1,28 +1,66 @@
-// frontend/src/api.ts
-// Client API gọi đến Cloudflare Workers Backend
+import {
+  AnalyticsResponse,
+  DashboardOverview,
+  ImportHistoryItem,
+  ImportResult,
+  LearningPathItem,
+  ModelInfo,
+  PredictResult,
+  Student,
+  StudentDetails,
+  StudentInput,
+  StudentListResponse,
+  UserPersona,
+  AccountRole,
+  AccountStatus,
+  AdminUser,
+} from './types';
 
 const API_BASE = '/api';
 
-async function handleResponse(res: Response) {
-  if (!res.ok) {
-    let errorMsg = `HTTP ${res.status}: ${res.statusText}`;
-    try {
-      const json = await res.json();
-      if (json && json.error) errorMsg = json.error;
-    } catch {
-      // Ignored
-    }
-    throw new Error(errorMsg);
+interface ApiResponse {
+  success: boolean;
+  error?: string;
+}
+
+export interface CloudflareHealth {
+  success: true;
+  database: 'connected';
+  storage: 'connected';
+  result: { connected: number };
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    credentials: 'same-origin',
+    ...init,
+  });
+  const result = await response.json().catch(() => null) as (ApiResponse & T) | null;
+
+  if (!response.ok) {
+    throw new Error(result?.error || `HTTP ${response.status}: ${response.statusText}`);
   }
-  return res.json();
+  if (result === null) {
+    throw new Error('Máy chủ trả về dữ liệu không hợp lệ.');
+  }
+
+  return result;
+}
+
+function jsonRequest(method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
 }
 
 export async function fetchOverview(params?: { class_name?: string; course_id?: string }) {
   const query = new URLSearchParams();
   if (params?.class_name) query.set('class_name', params.class_name);
   if (params?.course_id) query.set('course_id', params.course_id);
-  const res = await fetch(`${API_BASE}/dashboard/overview?${query.toString()}`);
-  return handleResponse(res);
+  const suffix = query.size > 0 ? `?${query.toString()}` : '';
+  return request<ApiResponse & DashboardOverview>(`/dashboard/overview${suffix}`);
 }
 
 export async function fetchStudents(params?: {
@@ -36,51 +74,31 @@ export async function fetchStudents(params?: {
   limit?: number;
 }) {
   const query = new URLSearchParams();
-  if (params?.search) query.set('search', params.search);
-  if (params?.class_name) query.set('class_name', params.class_name);
-  if (params?.cohort) query.set('cohort', params.cohort);
-  if (params?.faculty) query.set('faculty', params.faculty);
-  if (params?.risk_level) query.set('risk_level', params.risk_level);
-  if (params?.sort_by) query.set('sort_by', params.sort_by);
-  if (params?.page) query.set('page', params.page.toString());
-  if (params?.limit) query.set('limit', params.limit.toString());
-  const res = await fetch(`${API_BASE}/students?${query.toString()}`);
-  return handleResponse(res);
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  });
+  const suffix = query.size > 0 ? `?${query.toString()}` : '';
+  return request<StudentListResponse>(`/students${suffix}`);
 }
 
 export async function fetchStudentDetails(id: string) {
-  const res = await fetch(`${API_BASE}/students/${encodeURIComponent(id)}`);
-  return handleResponse(res);
+  return request<StudentDetails>(`/students/${encodeURIComponent(id)}`);
 }
 
-export async function createStudent(data: any) {
-  const res = await fetch(`${API_BASE}/students`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data)
-  });
-  return handleResponse(res);
+export async function createStudent(data: StudentInput) {
+  return request<ApiResponse>('/students', jsonRequest('POST', data));
 }
 
-export async function updateStudent(id: string, data: any) {
-  const res = await fetch(`${API_BASE}/students/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data)
-  });
-  return handleResponse(res);
+export async function updateStudent(id: string, data: Pick<Student, 'full_name' | 'class_name'>) {
+  return request<ApiResponse>(`/students/${encodeURIComponent(id)}`, jsonRequest('PUT', data));
 }
 
 export async function deleteStudent(id: string) {
-  const res = await fetch(`${API_BASE}/students/${encodeURIComponent(id)}`, {
-    method: 'DELETE'
-  });
-  return handleResponse(res);
+  return request<ApiResponse>(`/students/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export async function fetchAnalytics() {
-  const res = await fetch(`${API_BASE}/analytics`);
-  return handleResponse(res);
+  return request<AnalyticsResponse>('/analytics');
 }
 
 export async function predictOutcome(data: {
@@ -93,56 +111,148 @@ export async function predictOutcome(data: {
   completion_rate: number;
   previous_score: number;
 }) {
-  const res = await fetch(`${API_BASE}/predict`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data)
-  });
-  return handleResponse(res);
+  return request<PredictResult>('/predict', jsonRequest('POST', data));
 }
 
 export async function fetchLearningPath(studentId: string) {
-  const res = await fetch(`${API_BASE}/students/${encodeURIComponent(studentId)}/learning-path`);
-  return handleResponse(res);
+  return request<ApiResponse & {
+    data_mode?: 'synthetic_demo';
+    learning_path: LearningPathItem[];
+  }>(
+    `/students/${encodeURIComponent(studentId)}/learning-path`,
+  );
 }
 
-export async function updatePathStatus(pathId: number, status: string) {
-  const res = await fetch(`${API_BASE}/learning-path/${pathId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status })
-  });
-  return handleResponse(res);
+export async function updatePathStatus(
+  pathId: number,
+  status: LearningPathItem['status'],
+) {
+  return request<ApiResponse>(`/learning-path/${pathId}`, jsonRequest('PATCH', { status }));
 }
 
-export async function importData(records: any[], filename: string) {
-  const res = await fetch(`${API_BASE}/data/import`, {
+export async function importData(file: File) {
+  return request<ApiResponse & ImportResult>('/data/import', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ records, filename })
+    headers: {
+      'Content-Type': 'text/csv',
+      'X-File-Name': encodeURIComponent(file.name),
+    },
+    body: file,
   });
-  return handleResponse(res);
 }
 
 export async function fetchImportHistory() {
-  const res = await fetch(`${API_BASE}/data/import-history`);
-  return handleResponse(res);
+  return request<ApiResponse & { history: ImportHistoryItem[] }>('/data/import-history');
 }
 
-export async function fetchModelInfo() {
-  const res = await fetch(`${API_BASE}/ml/model-info`);
-  return handleResponse(res);
+export async function generateDemoLabeledCsv(key: string) {
+  return request<ApiResponse & {
+    r2_key: string;
+    filename: string;
+    already_exists: boolean;
+    generated_labels: boolean;
+  }>('/data/generate-demo-labels', jsonRequest('POST', { key }));
+}
+
+export async function fetchModelInfo(key: string) {
+  const query = new URLSearchParams({ key });
+  return request<ApiResponse & ModelInfo>(`/ml/model-info?${query.toString()}`);
+}
+
+export async function fetchCloudflareHealth() {
+  return request<CloudflareHealth>('/cloudflare/health');
 }
 
 export async function loginApi(credentials: {
-  username: string;
-  password?: string;
-  role?: string;
+  identifier: string;
+  password: string;
 }) {
-  const res = await fetch(`${API_BASE}/auth/login`, {
+  return request<ApiResponse & { user?: UserPersona }>('/auth/login', jsonRequest('POST', credentials));
+}
+
+export async function fetchCurrentUser() {
+  return request<{ user: UserPersona | null }>('/me');
+}
+
+export async function updateProfile(name: string) {
+  return request<ApiResponse & { user?: UserPersona }>(
+    '/profile',
+    jsonRequest('PATCH', { name }),
+  );
+}
+
+export async function fetchAppConfig() {
+  return request<{
+    googleEnabled: boolean;
+    mailEnabled: boolean;
+    missingSettings: string[];
+  }>('/app-config');
+}
+
+export async function requestPasswordReset(identifier: string) {
+  return request<ApiResponse & { message?: string }>(
+    '/auth/forgot-password',
+    jsonRequest('POST', { identifier }),
+  );
+}
+
+export async function resetPassword(data: {
+  identifier: string;
+  code: string;
+  newPassword: string;
+}) {
+  return request<ApiResponse & { message?: string }>(
+    '/auth/reset-password',
+    jsonRequest('POST', data),
+  );
+}
+
+export async function changePassword(data: {
+  currentPassword: string;
+  newPassword: string;
+}) {
+  return request<ApiResponse & { user?: UserPersona }>(
+    '/auth/change-password',
+    jsonRequest('POST', data),
+  );
+}
+
+export async function logoutApi() {
+  const response = await fetch('/auth/logout', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(credentials)
+    credentials: 'same-origin',
   });
-  return handleResponse(res);
+  if (!response.ok) {
+    throw new Error(`Đăng xuất thất bại (HTTP ${response.status}).`);
+  }
+}
+
+export async function fetchAdminUsers() {
+  return request<ApiResponse & { users: AdminUser[] }>('/admin/users');
+}
+
+export async function createAdminUser(data: {
+  email: string;
+  name: string;
+  role: Exclude<AccountRole, 'admin' | 'pending'>;
+  studentId?: string;
+}) {
+  return request<ApiResponse & { user: AdminUser; emailSent: boolean; warning?: string }>(
+    '/admin/users',
+    jsonRequest('POST', data),
+  );
+}
+
+export async function updateAdminUser(
+  id: string,
+  data: { role: AccountRole; status: AccountStatus; studentId?: string },
+) {
+  return request<ApiResponse & { user: AdminUser }>(
+    `/admin/users/${encodeURIComponent(id)}`,
+    jsonRequest('PATCH', data),
+  );
+}
+
+export function getErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
 }

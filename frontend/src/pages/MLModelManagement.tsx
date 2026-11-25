@@ -1,7 +1,12 @@
 // frontend/src/pages/MLModelManagement.tsx
 import React, { useState, useEffect } from 'react';
-import { fetchModelInfo } from '../api';
-import { ModelInfo } from '../types';
+import {
+  fetchImportHistory,
+  fetchModelInfo,
+  generateDemoLabeledCsv,
+  getErrorMessage,
+} from '../api';
+import { ImportHistoryItem, ModelInfo } from '../types';
 import { 
   Cpu, 
   Award, 
@@ -24,58 +29,214 @@ export const MLModelManagement: React.FC = () => {
   const [model, setModel] = useState<ModelInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [files, setFiles] = useState<ImportHistoryItem[]>([]);
+  const [selectedKey, setSelectedKey] = useState('');
+  const [filesLoading, setFilesLoading] = useState(true);
+  const [filesError, setFilesError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [savingDemoCopy, setSavingDemoCopy] = useState(false);
+  const [demoCopyMessage, setDemoCopyMessage] = useState<string | null>(null);
+  const [demoCopyError, setDemoCopyError] = useState<string | null>(null);
 
   useEffect(() => {
-    loadModelInfo();
+    loadFiles();
   }, []);
 
-  const loadModelInfo = async () => {
-    setLoading(true);
-    setError(null);
+  const loadFiles = async () => {
+    setFilesLoading(true);
+    setFilesError(null);
     try {
-      const res = await fetchModelInfo();
-      if (res.success) {
-        setModel(res);
-      } else {
-        setError('Chưa có mô hình học máy được kết nối');
+      const response = await fetchImportHistory();
+      if (!response.success) {
+        throw new Error('Máy chủ không trả về danh sách CSV.');
       }
-    } catch (err: any) {
-      setError('Không thể kết nối đến máy chủ Model Registry');
+      const history = [...response.history].sort((a, b) => {
+        const timeA = Date.parse(a.created_at) || 0;
+        const timeB = Date.parse(b.created_at) || 0;
+        return timeB - timeA;
+      });
+      setFiles(history);
+      setSelectedKey((current) => (
+        history.some((file) => (file.r2_key || file.import_id) === current)
+          ? current
+          : history.length > 0
+            ? history[0].r2_key || history[0].import_id
+            : ''
+      ));
+    } catch (err) {
+      setFilesError(getErrorMessage(err, 'Không thể tải danh sách CSV trong R2'));
     } finally {
-      setLoading(false);
+      setFilesLoading(false);
     }
   };
 
+  const saveDemoLabeledCopy = async () => {
+    if (!selectedKey) return;
+    setSavingDemoCopy(true);
+    setDemoCopyMessage(null);
+    setDemoCopyError(null);
+    try {
+      const result = await generateDemoLabeledCsv(selectedKey);
+      if (!result.success) throw new Error('Không thể tạo bản CSV có nhãn demo.');
+      setSelectedKey(result.r2_key);
+      setDemoCopyMessage(
+        result.already_exists
+          ? `Bản CSV đã có sẵn trong R2: ${result.filename}.`
+          : `Đã tạo và lưu bản CSV có nhãn demo vào R2: ${result.filename}.`,
+      );
+      await loadFiles();
+      setSelectedKey(result.r2_key);
+    } catch (err) {
+      setDemoCopyError(getErrorMessage(err, 'Không thể lưu bản CSV có nhãn demo vào R2'));
+    } finally {
+      setSavingDemoCopy(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedKey) {
+      setModel(null);
+      setError(null);
+      setLoading(false);
+      return () => { active = false; };
+    }
+
+    setLoading(true);
+    setError(null);
+    setModel(null);
+    try {
+      fetchModelInfo(selectedKey)
+        .then((res) => {
+          if (!active) return;
+          if (res.success) setModel(res);
+          else setError('Không thể tính metrics cho file CSV đã chọn.');
+        })
+        .catch((err) => {
+          if (active) setError(getErrorMessage(err, 'Không thể đánh giá file CSV đã chọn'));
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } catch (err) {
+      if (active) {
+        setError(getErrorMessage(err, 'Không thể đánh giá file CSV đã chọn'));
+        setLoading(false);
+      }
+    }
+    return () => { active = false; };
+  }, [selectedKey, reloadToken]);
+
+  const fileSelector = (
+    <section className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex-1 min-w-[240px] space-y-2">
+          <span className="text-xs font-bold uppercase text-slate-600">Bảng CSV nguồn</span>
+          <select
+            aria-label="Bảng CSV nguồn"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 disabled:bg-slate-50"
+            value={selectedKey}
+            onChange={(event) => setSelectedKey(event.target.value)}
+            disabled={filesLoading || files.length === 0}
+          >
+            {files.length === 0 && <option value="">Chưa có file CSV trong R2</option>}
+            {files.map((file) => {
+              const key = file.r2_key || file.import_id;
+              return (
+                <option key={key} value={key}>
+                  {file.filename} — {new Date(file.created_at).toLocaleString('vi-VN')}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={loadFiles}
+          disabled={filesLoading}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${filesLoading ? 'animate-spin' : ''}`} />
+          Làm mới danh sách
+        </button>
+      </div>
+      {selectedKey && (
+        <p className="mt-2 text-xs text-slate-500">
+          Metrics và biểu đồ bên dưới được tính riêng từ file đang chọn.
+        </p>
+      )}
+    </section>
+  );
+
+  if (filesLoading) {
+    return (
+      <div className="space-y-6">
+        {fileSelector}
+        <div className="flex flex-col items-center justify-center min-h-[40vh] space-y-3">
+          <RefreshCw className="w-8 h-8 text-blue-600 animate-spin" />
+          <p className="text-sm font-medium text-slate-500">Đang tải danh sách CSV từ R2...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (filesError || files.length === 0) {
+    return (
+      <div className="space-y-6">
+        {fileSelector}
+        <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center max-w-lg mx-auto space-y-4">
+          <Database className="w-12 h-12 text-slate-400 mx-auto" />
+          <h3 className="text-lg font-bold text-slate-800">
+            {filesError ? 'Không tải được danh sách CSV' : 'Chưa có file CSV trong R2'}
+          </h3>
+          <p role="alert" className="text-xs text-slate-600">
+            {filesError || 'Hãy tải CSV lên trong mục Quản lý dữ liệu, sau đó làm mới danh sách.'}
+          </p>
+          <button
+            onClick={loadFiles}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
+          >
+            Kiểm tra lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-3">
-        <RefreshCw className="w-8 h-8 text-blue-600 animate-spin" />
-        <p className="text-sm font-medium text-slate-500">Đang đọc thông số mô hình và metrics thực nghiệm...</p>
+      <div className="space-y-6">
+        {fileSelector}
+        <div className="flex flex-col items-center justify-center min-h-[40vh] space-y-3">
+          <RefreshCw className="w-8 h-8 text-blue-600 animate-spin" />
+          <p className="text-sm font-medium text-slate-500">Đang tính metrics cho file CSV đã chọn...</p>
+        </div>
       </div>
     );
   }
 
   if (error || !model) {
     return (
-      <div className="bg-white p-8 rounded-2xl border border-red-200 text-center max-w-lg mx-auto mt-12 space-y-4">
-        <AlertCircle className="w-12 h-12 text-red-500 mx-auto" />
-        <h3 className="text-lg font-bold text-slate-800">Chưa tìm thấy Model Artifact</h3>
-        <p className="text-xs text-slate-600">
-          Mô hình Machine Learning chưa được huấn luyện hoặc file metrics chưa được sinh ra.
-          Vui lòng chạy lệnh sau trên terminal để huấn luyện mô hình:
-        </p>
-        <pre className="bg-slate-900 text-emerald-400 p-3 rounded-lg text-xs font-mono text-left">
-          python ml/train_model.py
-        </pre>
-        <button
-          onClick={loadModelInfo}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
-        >
-          Kiểm tra lại
-        </button>
+      <div className="space-y-6">
+        {fileSelector}
+        <div className="bg-white p-8 rounded-2xl border border-red-200 text-center max-w-lg mx-auto space-y-4">
+          <AlertCircle className="w-12 h-12 text-red-500 mx-auto" />
+          <h3 className="text-lg font-bold text-slate-800">Không thể đánh giá file CSV</h3>
+          <p role="alert" className="text-xs text-slate-600">
+            {error || 'Không nhận được kết quả đánh giá từ máy chủ.'}
+          </p>
+          <button
+            onClick={() => setReloadToken((token) => token + 1)}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
+          >
+            Thử lại
+          </button>
+        </div>
       </div>
     );
   }
+
+  const hasRegression = Boolean(model.regression_metrics);
 
   // Feature Importance Data for BarChart
   const featureData = Object.entries(model.feature_importances).map(([feat, val]) => {
@@ -93,27 +254,18 @@ export const MLModelManagement: React.FC = () => {
     };
   }).sort((a, b) => b.importance - a.importance);
 
-  // Scatter plot Actual vs Predicted
-  // Dữ liệu mô phỏng đối chứng phân bổ quanh đường chéo y = x
-  const scatterActualPredicted = [
-    { actual: 3.2, predicted: 3.4 },
-    { actual: 4.5, predicted: 4.3 },
-    { actual: 5.0, predicted: 5.1 },
-    { actual: 5.8, predicted: 5.6 },
-    { actual: 6.5, predicted: 6.7 },
-    { actual: 7.0, predicted: 6.9 },
-    { actual: 7.4, predicted: 7.5 },
-    { actual: 8.0, predicted: 8.1 },
-    { actual: 8.5, predicted: 8.3 },
-    { actual: 9.0, predicted: 8.9 },
-    { actual: 9.5, predicted: 9.4 },
-    { actual: 3.8, predicted: 3.9 },
-    { actual: 6.2, predicted: 6.0 },
-    { actual: 7.8, predicted: 8.0 }
-  ];
+  const scatterActualPredicted = model.actual_vs_predicted || [];
+  const confusionClasses = model.classification_metrics.classes;
+  const confusionMatrix = model.classification_metrics.confusion_matrix;
+  const classPresentation: Record<string, { label: string; tone: string }> = {
+    'Cao': { label: 'Cao (Nguy cơ)', tone: 'text-red-700 bg-red-50' },
+    'Trung bình': { label: 'Trung bình', tone: 'text-amber-700 bg-amber-50' },
+    'Thấp': { label: 'Thấp (An toàn)', tone: 'text-emerald-700 bg-emerald-50' },
+  };
 
   return (
     <div className="space-y-6">
+      {fileSelector}
       {/* Model Metadata Header */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -125,7 +277,12 @@ export const MLModelManagement: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Thuật toán: <strong className="text-slate-800">{model.algorithm_regression}</strong> &amp; <strong className="text-slate-800">{model.algorithm_classification}</strong>
+              Thuật toán: {model.algorithm_regression && (
+                <>
+                  <strong className="text-slate-800">{model.algorithm_regression}</strong> &amp;{' '}
+                </>
+              )}
+              <strong className="text-slate-800">{model.algorithm_classification}</strong>
             </p>
           </div>
 
@@ -141,8 +298,47 @@ export const MLModelManagement: React.FC = () => {
           </div>
         </div>
 
+        {model.is_demo && (
+          <div role="note" className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+            {model.demo_notice}
+            {model.dataset_info && (
+              <span className="block mt-1">
+                Dataset: {model.dataset_info.record_count} dòng mô phỏng; chia tập {model.dataset_info.train_test_split}; seed {model.dataset_info.random_seed}.
+              </span>
+            )}
+          </div>
+        )}
+        {model.data_mode === 'uploaded_csv' && (
+          <div role="note" className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
+            {model.metrics_notice}
+            {model.dataset_info && (
+              <span className="block mt-1">
+                File: {model.dataset_info.name}; {model.dataset_info.record_count} dòng; tập huấn luyện/kiểm tra {model.dataset_info.train_test_split}; seed {model.dataset_info.random_seed}.
+              </span>
+            )}
+            {model.generated_risk_labels && !model.demo_labeled_copy && (
+              <button
+                type="button"
+                onClick={saveDemoLabeledCopy}
+                disabled={savingDemoCopy}
+                className="mt-3 block rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {savingDemoCopy ? 'Đang tạo và tải CSV lên R2...' : 'Tạo bản CSV có nhãn demo và lưu vào R2'}
+              </button>
+            )}
+            {demoCopyMessage && (
+              <p role="status" className="mt-2 text-emerald-700">{demoCopyMessage}</p>
+            )}
+            {demoCopyError && (
+              <p role="alert" className="mt-2 text-red-700">{demoCopyError}</p>
+            )}
+          </div>
+        )}
+
         {/* Core Metrics Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mt-4">
+        <div className={`grid grid-cols-2 gap-3 mt-4 ${hasRegression ? 'sm:grid-cols-4 lg:grid-cols-7' : 'sm:grid-cols-4'}`}>
+          {model.regression_metrics && (
+            <>
           <div className="p-3 bg-blue-50 rounded-xl text-center">
             <span className="text-[11px] font-bold text-blue-700 uppercase">MAE</span>
             <p className="text-lg font-extrabold text-blue-950 mt-0.5">{model.regression_metrics.mae}</p>
@@ -158,8 +354,10 @@ export const MLModelManagement: React.FC = () => {
           <div className="p-3 bg-emerald-50 rounded-xl text-center">
             <span className="text-[11px] font-bold text-emerald-700 uppercase">R² Score</span>
             <p className="text-lg font-extrabold text-emerald-950 mt-0.5">{model.regression_metrics.r2_score}</p>
-            <span className="text-[10px] text-emerald-600">Độ khớp &gt; 95%</span>
+            <span className="text-[10px] text-emerald-600">Điểm trên tập kiểm tra</span>
           </div>
+            </>
+          )}
 
           <div className="p-3 bg-teal-50 rounded-xl text-center">
             <span className="text-[11px] font-bold text-teal-700 uppercase">Accuracy</span>
@@ -196,11 +394,15 @@ export const MLModelManagement: React.FC = () => {
       </div>
 
       {/* Two Column Layout: Feature Importance & Actual vs Predicted */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className={`grid grid-cols-1 gap-6 ${hasRegression ? 'lg:grid-cols-2' : ''}`}>
         {/* Feature Importance BarChart */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
           <h4 className="text-sm font-bold text-slate-800 mb-1">Mức độ ảnh hưởng của các đặc trưng (Feature Importance)</h4>
-          <p className="text-xs text-slate-500 mb-4">Điểm bài tập và tiến độ hoàn thành là 2 nhân tố quyết định lớn nhất</p>
+          <p className="text-xs text-slate-500 mb-4">
+            {hasRegression
+              ? 'Tỷ trọng tuyệt đối của các hệ số Ridge được huấn luyện từ file CSV đang chọn.'
+              : 'Mức độ phân biệt các nhóm risk_level dựa trên đặc trưng của file CSV.'}
+          </p>
 
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -208,66 +410,69 @@ export const MLModelManagement: React.FC = () => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis type="number" unit="%" tick={{ fontSize: 11 }} />
                 <YAxis dataKey="feature" type="category" tick={{ fontSize: 11 }} width={120} />
-                <Tooltip formatter={(val: any) => [`${val}%`, 'Độ quan trọng']} />
+                <Tooltip formatter={(val) => [`${val}%`, 'Độ quan trọng']} />
                 <Bar dataKey="importance" fill="#3b82f6" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Actual vs Predicted Scatter */}
+        {model.regression_metrics && (
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
           <h4 className="text-sm font-bold text-slate-800 mb-1">So sánh Giá trị Thực tế vs Dự đoán (Actual vs Predicted)</h4>
-          <p className="text-xs text-slate-500 mb-4">Các điểm phân bố sát đường chéo lý tưởng thể hiện mô hình hội tụ tốt</p>
+          <p className="text-xs text-slate-500 mb-4">Kết quả dự đoán trên các dòng được giữ lại để kiểm tra, không dùng khi huấn luyện.</p>
 
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <ScatterChart margin={{ top: 10, right: 20, bottom: 20, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis type="number" dataKey="actual" name="Điểm thực tế" unit="đ" domain={[2, 10]} tick={{ fontSize: 11 }} />
-                <YAxis type="number" dataKey="predicted" name="Điểm dự đoán" unit="đ" domain={[2, 10]} tick={{ fontSize: 11 }} />
+                <XAxis type="number" dataKey="actual" name="Điểm thực tế" unit="đ" domain={[0, 10]} tick={{ fontSize: 11 }} />
+                <YAxis type="number" dataKey="predicted" name="Điểm dự đoán" unit="đ" domain={['auto', 'auto']} tick={{ fontSize: 11 }} />
                 <Tooltip cursor={{ strokeDasharray: '3 3' }} />
                 <Scatter name="Mẫu kiểm thử" data={scatterActualPredicted} fill="#2563eb" />
               </ScatterChart>
             </ResponsiveContainer>
           </div>
         </div>
+        )}
       </div>
 
       {/* Confusion Matrix Section */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs">
         <h4 className="text-sm font-bold text-slate-800 mb-1">Ma trận nhầm lẫn (Confusion Matrix)</h4>
-        <p className="text-xs text-slate-500 mb-4">Đánh giá khả năng phân loại sinh viên theo 3 mức nguy cơ: Thấp, Trung bình, Cao</p>
+        <p className="text-xs text-slate-500 mb-4">Kết quả phân loại trên tập kiểm tra của file CSV đang chọn.</p>
 
         <div className="overflow-x-auto">
           <table className="w-full text-center text-xs text-slate-700 max-w-xl mx-auto border border-slate-200 rounded-lg overflow-hidden">
             <thead className="bg-slate-100 text-slate-800 font-bold">
               <tr>
                 <th className="p-3 text-left border-r border-slate-200">Thực tế \ Dự đoán</th>
-                <th className="p-3 text-emerald-700 bg-emerald-50">Dự đoán Thấp</th>
-                <th className="p-3 text-amber-700 bg-amber-50">Dự đoán Trung bình</th>
-                <th className="p-3 text-red-700 bg-red-50">Dự đoán Cao</th>
+                {confusionClasses.map((className) => {
+                  const presentation = classPresentation[className] || { label: className, tone: '' };
+                  return <th key={className} className={`p-3 ${presentation.tone}`}>Dự đoán {presentation.label}</th>;
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              <tr>
-                <td className="p-3 font-bold text-left bg-slate-50 border-r border-slate-200">Lớp Thấp (An toàn)</td>
-                <td className="p-3 font-extrabold text-emerald-800 bg-emerald-100/50">119 (Đúng)</td>
-                <td className="p-3 text-slate-500">3</td>
-                <td className="p-3 text-slate-400">0</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-left bg-slate-50 border-r border-slate-200">Lớp Trung bình</td>
-                <td className="p-3 text-slate-500">3</td>
-                <td className="p-3 font-extrabold text-amber-800 bg-amber-100/50">190 (Đúng)</td>
-                <td className="p-3 text-slate-500">1</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-left bg-slate-50 border-r border-slate-200">Lớp Cao (Nguy cơ)</td>
-                <td className="p-3 text-slate-400">0</td>
-                <td className="p-3 text-slate-500">2</td>
-                <td className="p-3 font-extrabold text-red-800 bg-red-100/50">132 (Đúng)</td>
-              </tr>
+              {confusionClasses.map((className, rowIndex) => {
+                const presentation = classPresentation[className] || { label: className, tone: '' };
+                return (
+                  <tr key={className}>
+                    <td className={`p-3 font-bold text-left border-r border-slate-200 ${presentation.tone}`}>
+                      Thực tế {presentation.label}
+                    </td>
+                    {confusionClasses.map((_predictedClass, columnIndex) => (
+                      <td
+                        key={`${className}-${columnIndex}`}
+                        className={rowIndex === columnIndex ? 'p-3 font-extrabold bg-blue-50 text-blue-800' : 'p-3 text-slate-500'}
+                      >
+                        {confusionMatrix[rowIndex]?.[columnIndex] ?? 0}
+                        {rowIndex === columnIndex && <span className="font-medium"> (Đúng)</span>}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
