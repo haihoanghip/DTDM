@@ -146,6 +146,11 @@ export async function getSession(request, env) {
     return user ? { user, record } : null;
 }
 
+export async function hasRoleConflict(request, env, requestedRole) {
+    const session = await getSession(request, env);
+    return Boolean(session && session.user.role !== requestedRole);
+}
+
 export async function issueSession(env, record, mustChangePassword = false) {
     const token = await createJwt(
         env,

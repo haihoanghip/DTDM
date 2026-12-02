@@ -25,7 +25,7 @@ Learnwise là ứng dụng web minh họa phân tích dữ liệu học tập, q
 | Lưu trữ tệp | Cloudflare R2, binding `STORAGE`; bucket khai báo `learnwise-storage` |
 | Xác thực | Google OAuth và tài khoản/mật khẩu; có quản lý phiên và phân quyền |
 | ML ngoại tuyến | Python, scikit-learn; huấn luyện Random Forest trên dữ liệu tổng hợp |
-| URL được cấu hình | `https://eduinsight.pages.dev/`; cấu hình trong repo không xác nhận website đang hoạt động |
+| Pages production | `https://eduinsight.pages.dev/`; deploy hoàn tất ngày 02-12-2026. Trang gốc và `/api/me` trả HTTP 200; `/api/me` không có phiên trả `user: null`. Chưa xác minh đăng nhập theo vai trò hay luồng D1/R2 end-to-end |
 
 ## Kiến trúc đang có trong repository
 
@@ -53,9 +53,11 @@ Pages Functions và các module trong `cloudflare/worker/` là đường xử l�
 
 - **Sinh viên:** dashboard cá nhân, dự đoán minh họa, lộ trình học và hồ sơ.
 - **Giảng viên:** các chức năng trên cùng quản lý sinh viên, phân tích, quản lý CSV và xem kết quả phân tích mô hình.
-- **Quản trị viên:** thêm quản lý tài khoản, vai trò, trạng thái tài khoản và cài đặt hệ thống.
+- **Quản trị viên:** ngoài các chức năng được phân quyền, có thêm quản lý tài khoản, vai trò, trạng thái và cài đặt hệ thống.
 
 Các màn hình chính trong ứng dụng gồm Dashboard, Sinh viên, Phân tích, Dự đoán, Lộ trình học, Quản lý dữ liệu, Mô hình ML, Hồ sơ và Cài đặt. Màn hình người dùng nhìn thấy phụ thuộc vào vai trò.
+
+**Giới hạn phiên đăng nhập:** trong cùng browser profile chỉ cho phép duy trì một vai trò tại một thời điểm. Muốn chuyển giữa sinh viên, giảng viên và quản trị viên, hãy đăng xuất trước. Quy tắc này không nhận diện hay khóa các browser profile khác trên cùng thiết bị vật lý.
 
 ## Dữ liệu và Machine Learning
 

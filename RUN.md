@@ -51,6 +51,8 @@ MAIL_FROM=...
 
 `SESSION_SECRET` cần là chuỗi ngẫu nhiên đủ mạnh (ít nhất 32 byte). Đăng nhập Google chỉ hoạt động khi URI callback local khớp với cấu hình OAuth trong Google Cloud. Resend là tùy chọn; cần `RESEND_API_KEY` và `MAIL_FROM` nếu muốn gửi mã đặt lại mật khẩu.
 
+Một browser profile chỉ được đăng nhập với một vai trò tại một thời điểm. Hãy đăng xuất tài khoản hiện tại trước khi đăng nhập tài khoản thuộc vai trò khác. Quy tắc này áp dụng cho cả đăng nhập mật khẩu và Google OAuth; nó không ràng buộc các browser profile khác trên cùng thiết bị vật lý.
+
 ### Chỉ chạy giao diện Vite
 
 ```powershell

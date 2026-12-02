@@ -14,6 +14,7 @@ import {
     appendSessionCookie,
     cookieNames,
     getSession,
+    hasRoleConflict,
     issueSession,
     publicUser,
     readCookies,
@@ -413,6 +414,13 @@ async function handleLogin(request, env) {
     }
     if (record.status !== "active") {
         return json({ success: false, error: "Tài khoản đã bị tạm khóa." }, 403);
+    }
+    if (await hasRoleConflict(request, env, record.role)) {
+        return json({
+            success: false,
+            code: "ROLE_CONFLICT",
+            error: "Trình duyệt này đang có phiên đăng nhập với vai trò khác. Hãy đăng xuất phiên hiện tại rồi thử lại.",
+        }, 409);
     }
     const mustChangePassword = Boolean(record.must_change_password);
     const token = await issueSession(env, record, mustChangePassword);

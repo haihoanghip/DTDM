@@ -24,6 +24,13 @@ Các nhãn V1–V8 dưới đây được giữ từ ghi chú cũ. Ghi chú ban 
 
 Hai giá trị trên thuộc hai thành phần khác nhau; không dùng phiên bản mô hình làm phiên bản phát hành ứng dụng.
 
+## Cập nhật ngày 02-12-2026
+
+- Chặn đăng nhập bằng vai trò khác khi browser profile đang có phiên hoạt động; áp dụng cho mật khẩu và Google OAuth. Đăng xuất trước khi đổi vai trò.
+- Đã chạy frontend build và 52 test Worker; cả hai đều đạt.
+- `npm run deploy` hoàn tất cho Pages project `eduinsight`, nhánh `main`. Trang gốc production và `/api/me` đều trả HTTP 200; `/api/me` khi chưa đăng nhập trả `user: null`. Preview: `https://e9bbe197.eduinsight.pages.dev/`.
+- Deploy dùng `--commit-dirty=true`; thay đổi chưa có commit hash. Kiểm tra HTTP 200 chưa xác minh đăng nhập hoặc kết nối D1/R2 end-to-end.
+
 ## Cách ghi nhận thay đổi từ nay
 
 Với mỗi bản cập nhật mới, bổ sung:

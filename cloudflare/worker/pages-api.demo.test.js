@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { handlePublicApiRequest } from "./pages-api.js";
+import { hashPassword } from "./password-crypto.js";
 import { issueSession } from "./session.js";
 import { createDemoSeedRecords } from "./demo-data.js";
 
@@ -409,4 +410,105 @@ test("real student IDs do not receive synthetic learning paths", async () => {
     assert.equal(response.status, 503);
     assert.equal(body.success, false);
     assert.match(body.error, /dữ liệu sinh viên thật chưa được tích hợp/i);
+});
+
+const roleLoginPasswordHash = await hashPassword("correct-test-password");
+
+function createRoleLoginDb(currentUser, loginUser) {
+    return {
+        prepare(sql) {
+            const statement = {
+                bind() {
+                    return statement;
+                },
+                first: async () => {
+                    if (sql.includes("FROM auth_rate_limits")) {
+                        return { request_count: 1 };
+                    }
+                    if (sql.includes("FROM users WHERE id = ?")) {
+                        return currentUser;
+                    }
+                    if (sql.includes("FROM users")) {
+                        return loginUser;
+                    }
+                    return null;
+                },
+                run: async () => ({ meta: { changes: 1 } }),
+            };
+            return statement;
+        },
+    };
+}
+
+async function attemptRoleLogin(currentRole, requestedRole) {
+    const currentUser = currentRole
+        ? {
+            id: "current-user",
+            email: "current@example.test",
+            name: "Current User",
+            role: currentRole,
+            student_id: null,
+            status: "active",
+            auth_version: 1,
+        }
+        : null;
+    const loginUser = {
+        id: "requested-user",
+        email: "requested@example.test",
+        name: "Requested User",
+        role: requestedRole,
+        student_id: null,
+        password_hash: roleLoginPasswordHash,
+        status: "active",
+        auth_version: 1,
+        must_change_password: 0,
+    };
+    const env = {
+        SESSION_SECRET: "role-switch-test-secret-with-at-least-32-bytes",
+        DB: createRoleLoginDb(currentUser, loginUser),
+    };
+    const headers = { "Content-Type": "application/json" };
+    if (currentUser) {
+        headers.Cookie = `learnwise_session=${await issueSession(env, currentUser)}`;
+    }
+
+    return handlePublicApiRequest({
+        request: new Request("http://localhost/api/auth/login", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                identifier: loginUser.email,
+                password: "correct-test-password",
+            }),
+        }),
+        env,
+    });
+}
+
+test("password login rejects a different role without replacing the active session", async () => {
+    const response = await attemptRoleLogin("admin", "lecturer");
+    const body = await response.json();
+
+    assert.equal(response.status, 409);
+    assert.equal(body.code, "ROLE_CONFLICT");
+    assert.match(body.error, /đăng xuất phiên hiện tại/i);
+    assert.equal(response.headers.has("Set-Cookie"), false);
+});
+
+test("password login allows a different role when no session is active", async () => {
+    const response = await attemptRoleLogin(null, "student");
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.ok(response.headers.has("Set-Cookie"));
+});
+
+test("password login allows account changes within the same role", async () => {
+    const response = await attemptRoleLogin("admin", "admin");
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.ok(response.headers.has("Set-Cookie"));
 });

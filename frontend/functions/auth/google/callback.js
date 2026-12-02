@@ -5,6 +5,7 @@ import {
     appendSessionCookie,
     clearCookie,
     cookieNames,
+    hasRoleConflict,
     issueSession,
     readCookies,
     verifyJwt,
@@ -120,6 +121,10 @@ export async function onRequestGet({ request, env }) {
         const record = upsertResult.user;
         if (record.status !== "active" || record.role === "pending") {
             clearHeaders.set("Location", loginUrl(env, request, "account_disabled"));
+            return new Response(null, { status: 302, headers: clearHeaders });
+        }
+        if (await hasRoleConflict(request, env, record.role)) {
+            clearHeaders.set("Location", loginUrl(env, request, "role_conflict"));
             return new Response(null, { status: 302, headers: clearHeaders });
         }
 

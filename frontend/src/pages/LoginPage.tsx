@@ -19,6 +19,7 @@ type LoginMode = 'login' | 'forgot' | 'reset';
 const authErrorMessages: Record<string, string> = {
   pending: 'Tài khoản chưa được kích hoạt. Vui lòng liên hệ quản trị viên.',
   email_unavailable: 'Không thể gửi mật khẩu qua email. Vui lòng liên hệ quản trị viên.',
+  role_conflict: 'Trình duyệt này đang có phiên đăng nhập với vai trò khác. Hãy đăng xuất phiên hiện tại rồi thử lại.',
   invalid_state: 'Phiên đăng nhập Google không hợp lệ. Hãy thử lại.',
   account_disabled: 'Tài khoản đang bị tạm khóa. Vui lòng liên hệ quản trị viên.',
   cancelled: 'Bạn đã hủy đăng nhập Google.',

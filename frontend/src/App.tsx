@@ -163,6 +163,7 @@ export const App: React.FC = () => {
     }
   };
   const authWarning = new URLSearchParams(window.location.search).get('authWarning');
+  const authQueryError = new URLSearchParams(window.location.search).get('authError');
 
   if (authLoading) {
     return (
@@ -209,6 +210,11 @@ export const App: React.FC = () => {
         {authWarning === 'email_unavailable' && (
           <div role="alert" className="mx-8 mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
             Không gửi được mật khẩu tạm thời qua email. Đăng nhập Google vẫn hoạt động; nếu cần dùng mật khẩu, hãy thử chức năng đặt lại mật khẩu hoặc liên hệ quản trị viên.
+          </div>
+        )}
+        {authQueryError === 'role_conflict' && (
+          <div role="alert" className="mx-8 mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+            Trình duyệt này đang có phiên đăng nhập với vai trò khác. Hãy đăng xuất phiên hiện tại rồi thử lại.
           </div>
         )}
         <main className="flex-1 p-8 overflow-y-auto max-w-7xl w-full mx-auto">

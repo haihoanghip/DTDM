@@ -10,12 +10,12 @@
 | Hạng mục | Trạng thái theo repository |
 |---|---|
 | Frontend | React, TypeScript, Vite; có các màn hình Dashboard, Sinh viên, Phân tích, Dự đoán, Lộ trình, Dữ liệu, Mô hình ML, Hồ sơ và Cài đặt |
-| API / xác thực | Pages Functions cho `/api/*`, Google OAuth, tài khoản/mật khẩu và session |
+| API / xác thực | Pages Functions cho `/api/*`, Google OAuth, tài khoản/mật khẩu và session; một browser profile chỉ giữ một vai trò |
 | Lưu trữ | Cấu hình binding D1 `DB` và R2 `STORAGE`; Pages config khai báo `learnwise-db` và `learnwise-storage` |
 | Dữ liệu trên website | Dữ liệu học tập DEMO; không phải hồ sơ sinh viên thật |
 | ML Python | Có pipeline huấn luyện Random Forest ngoại tuyến trên dữ liệu tổng hợp |
 | ML trên website | Trang Dự đoán dùng heuristic DEMO; trang Mô hình ML phân tích CSV khi được yêu cầu |
-| Production | Có cấu hình và URL được khai báo; trạng thái website, bindings, secrets và dữ liệu remote chưa được xác minh trong lần đối chiếu |
+| Production | Deploy Pages hoàn tất ngày 02-12-2026; trang gốc và `/api/me` trả HTTP 200, `/api/me` không có phiên trả `user: null`. Đăng nhập theo vai trò, OAuth và luồng D1/R2 chưa được kiểm thử end-to-end |
 | Kiểm thử | Có test files trong `cloudflare/worker/`; chưa xác nhận kết quả chạy test/build trong lần cập nhật tài liệu này |
 
 ## 2. Kiến trúc hiện tại
@@ -47,6 +47,10 @@ Pages Functions dùng mã xử lý trong `cloudflare/worker/`. Ngoài ra, reposi
 
 Danh sách màn hình và quyền hiển thị cụ thể được triển khai trong `frontend/src/App.tsx`; đây là 9 màn hình có tên trong ứng dụng, quyền truy cập phụ thuộc vai trò.
 
+### Quy tắc đổi vai trò trên cùng browser
+
+Nếu browser profile đang có phiên đăng nhập, API từ chối đăng nhập mật khẩu hoặc hoàn tất Google OAuth với tài khoản có vai trò khác. Người dùng phải đăng xuất trước khi đổi giữa sinh viên, giảng viên và quản trị viên. Quy tắc này dựa trên session cookie của browser profile; không nhận diện các browser profile khác trên cùng thiết bị vật lý.
+
 ## 4. Dữ liệu và giới hạn ML
 
 ### Dữ liệu DEMO
@@ -76,7 +80,7 @@ Báo cáo DOCX và slide trong thư mục này mô tả đúng các điểm cố
 
 Một số nội dung trong tài liệu báo cáo không được xem là trạng thái runtime đã xác minh chỉ dựa trên nội dung tài liệu:
 
-- Báo cáo/slide có nêu kết quả kiểm thử hoặc kiểm tra production, nhưng lần đối chiếu này không chạy test/build và không truy cập Cloudflare để xác minh trạng thái đang triển khai.
+- Báo cáo/slide có nêu thêm kết quả kiểm thử/production. Trong lần cập nhật này frontend build và 52 test Worker đã đạt; deploy Pages hoàn tất, trang gốc và `/api/me` trả HTTP 200. `/api/me` không có phiên trả `user: null`. Những kiểm tra đó không xác nhận đăng nhập theo vai trò, OAuth hoặc thao tác D1/R2 trên production.
 - Slide có chỗ ghi tìm thấy workspace backend, trong khi checkout hiện tại không có thư mục `backend`; `npm run server` thất bại với lỗi không tìm thấy workspace.
 - Workflow GitHub Actions gọi lệnh D1 migration từ thư mục gốc nhưng không truyền `--config frontend/wrangler.jsonc`. Cấu hình Wrangler gốc trỏ `migrations/`, còn Pages config trỏ `cloudflare/migrations/`; cần kiểm tra và đồng bộ trước khi tin cậy bước migration tự động.
 
@@ -86,7 +90,7 @@ Vì vậy, tài liệu này ưu tiên trạng thái có thể đọc trực ti�
 
 1. **Chạy ứng dụng local theo Pages dev:** xem [RUN.md](./RUN.md), không dùng các lệnh `npm run server` hoặc `npm start` hiện gọi workspace backend không tồn tại.
 2. **Đồng bộ migration CI:** xác định workflow phải dùng `frontend/wrangler.jsonc` và bộ `cloudflare/migrations/`, hay chủ ý dùng config gốc.
-3. **Xác minh production:** kiểm tra Pages deployment, D1 migrations, R2 bucket, OAuth callback và secrets trong Cloudflare Dashboard.
+3. **Xác minh production:** sau deploy, tiếp tục kiểm tra đăng nhập, OAuth callback, D1 migrations, R2 bucket và secrets trong Cloudflare Dashboard.
 4. **Kiểm thử:** chạy bộ test phù hợp dưới `cloudflare/worker/` và frontend build; ghi kết quả kèm lệnh, ngày chạy và commit.
 5. **Đánh giá ML:** chỉ dùng dữ liệu học tập được phép sử dụng, có nhãn thật và cách đánh giá độc lập trước khi đưa ra kết luận ngoài phạm vi DEMO.
 6. **Quản lý phiên bản:** bổ sung ngày/commit cho các mục trong [Version.md](./Version.md), tách rõ phiên bản mã nguồn và phiên bản mô hình.
