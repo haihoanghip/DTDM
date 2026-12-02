@@ -1,251 +1,131 @@
-# EduInsight – Nền tảng Learning Analytics & Dự đoán kết quả học tập trên Cloudflare
+# Learnwise / EduInsight
 
-Hệ thống phân tích dữ liệu học tập (Learning Analytics), dự đoán kết quả bằng Machine Learning (Random Forest) và cá nhân hóa lộ trình học tập, triển khai trên nền tảng **Cloudflare Serverless Edge** (Cloudflare Pages, Workers, D1 SQL Database, R2 Object Storage, Workers AI).
+Learnwise là ứng dụng web minh họa phân tích dữ liệu học tập, quản lý CSV và gợi ý lộ trình học. Tên dự án Cloudflare Pages được cấu hình là `eduinsight`.
 
----
+> **Phạm vi cần hiểu đúng:** dữ liệu học tập trên website là dữ liệu DEMO. Mô hình Random Forest trong `ml/` là pipeline huấn luyện ngoại tuyến; trang Dự đoán trên website hiện dùng heuristic, không gọi các mô hình đó. Các chỉ số trong tài liệu là kết quả trên dữ liệu tổng hợp, không chứng minh độ chính xác với sinh viên thật.
 
-## 📌 1. Giới thiệu đề tài & Mục tiêu
+## Mục lục
 
-- **Tên dự án:** EduInsight – Learning Analytics Platform
-- **Môn học:** Điện toán đám mây (Cloud Computing) - Năm 2026
-- **Mục tiêu hệ thống:**
-  1. **Quản lý dữ liệu học tập:** Lưu trữ có cấu trúc trên Cloudflare D1 (SQL), lưu trữ dataset CSV và tài liệu trên Cloudflare R2.
-  2. **Trực quan hóa & Phân tích:** Dashboard hiển thị biểu đồ phân bố điểm, tương quan giờ học/chuyên cần, đánh giá theo từng chủ đề.
-  3. **Dự đoán bằng Machine Learning:** Huấn luyện mô hình Random Forest Regressor & Classifier để dự đoán điểm cuối kỳ và phân loại nguy cơ học tập (Thấp / Trung bình / Cao).
-  4. **Cá nhân hóa lộ trình học:** Tự động sinh lộ trình học tập theo quy tắc sư phạm và điểm yếu của từng sinh viên, cho phép theo dõi tiến độ.
-  5. **Hạ tầng Serverless hiện đại:** Triển khai toàn diện trên hạ tầng Cloudflare Edge, đảm bảo tốc độ phản hồi nhanh, không cần quản trị máy chủ vật lý.
+- [Tổng quan](#tổng-quan)
+- [Kiến trúc đang có trong repository](#kiến-trúc-đang-có-trong-repository)
+- [Chức năng theo vai trò](#chức-năng-theo-vai-trò)
+- [Dữ liệu và Machine Learning](#dữ-liệu-và-machine-learning)
+- [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+- [Chạy dự án](#chạy-dự-án)
+- [Triển khai và các điểm cần xác nhận](#triển-khai-và-các-điểm-cần-xác-nhận)
+- [Tài liệu liên quan](#tài-liệu-liên-quan)
 
----
+## Tổng quan
 
-## 🏛️ 2. Kiến trúc hệ thống trên Cloudflare
+| Thành phần | Hiện trạng trong mã nguồn |
+|---|---|
+| Giao diện | React, TypeScript, Vite |
+| API của ứng dụng | Cloudflare Pages Functions; mã xử lý chính nằm trong `cloudflare/worker/pages-api.js` |
+| Cơ sở dữ liệu | Cloudflare D1, binding `DB`; Pages config khai báo `learnwise-db` |
+| Lưu trữ tệp | Cloudflare R2, binding `STORAGE`; bucket khai báo `learnwise-storage` |
+| Xác thực | Google OAuth và tài khoản/mật khẩu; có quản lý phiên và phân quyền |
+| ML ngoại tuyến | Python, scikit-learn; huấn luyện Random Forest trên dữ liệu tổng hợp |
+| URL được cấu hình | `https://eduinsight.pages.dev/`; cấu hình trong repo không xác nhận website đang hoạt động |
 
-```
-                           NGƯỜI DÙNG
-               (Sinh viên / Giảng viên / Quản trị viên)
-                                |
-                                v
-                    CLOUDFLARE PAGES (Frontend)
-             React + TypeScript + Vite + Tailwind CSS + Recharts
-                                |
-                        HTTPS / REST API
-                                v
-                   CLOUDFLARE WORKERS (Backend)
-               API Gateway + Validation + Edge ML Engine
-                     |               |               |
-                     v               v               v
-             CLOUDFLARE D1    CLOUDFLARE R2    WORKERS AI / ML
-            (SQLite Edge DB) (Object Storage)  (Inference)
-                     |               |
-                     +-------+-------+
-                             |
-                     CRON TRIGGERS
-             (Tác vụ tính toán rủi ro định kỳ)
-```
+## Kiến trúc đang có trong repository
 
-### Các dịch vụ Cloudflare sử dụng:
-1. **Cloudflare Pages:** Host giao diện Single Page Application (SPA), tích hợp CDN toàn cầu.
-2. **Cloudflare Workers:** Xử lý toàn bộ logic nghiệp vụ REST API, kiểm tra dữ liệu, điều phối và suy luận mô hình học máy trực tiếp trên Edge.
-3. **Cloudflare D1:** Cơ sở dữ liệu quan hệ SQL phân tán lưu trữ sinh viên, khóa học, điểm bài tập, kết quả theo chủ đề, lịch sử dự đoán và lộ trình.
-4. **Cloudflare R2:** Lưu trữ đối tượng (Object Storage) không tính phí băng thông truyền tải (Zero Egress Fee) cho các file CSV thô, dataset và báo cáo.
-5. **Cloudflare Workers AI:** Tích hợp inference mô hình AI khi cần xử lý nội dung tổng hợp.
-6. **Cron Triggers:** Xử lý tác vụ tính toán rủi ro học tập theo lô định kỳ.
+```text
+Trình duyệt
+    |
+    v
+Cloudflare Pages
+  React/Vite (frontend/)
+  Pages Functions (frontend/functions/)
+    |-- /api/*  -> cloudflare/worker/pages-api.js
+    |-- /auth/* -> đăng nhập Google, callback và đăng xuất
+    |-- middleware kiểm tra Origin và thêm security headers
+    |
+    +-- DB      -> Cloudflare D1 (learnwise-db)
+    +-- STORAGE -> Cloudflare R2 (learnwise-storage)
 
----
-
-## 💻 3. Công nghệ sử dụng
-
-| Tầng | Công nghệ / Thư viện |
-| :--- | :--- |
-| **Frontend** | React 18, TypeScript 5, Vite 6, Tailwind CSS 3, Recharts 2, Lucide React |
-| **Backend API** | Cloudflare Workers, TypeScript, REST API chuẩn RESTful, Wrangler CLI |
-| **Database** | Cloudflare D1 (SQLite Engine trên Edge), Migrations SQL |
-| **Storage** | Cloudflare R2 (S3-compatible Object Storage) |
-| **Machine Learning**| Python 3, scikit-learn, pandas, numpy, joblib |
-| **Mô hình ML** | **Random Forest Regressor** (Hồi quy điểm thi) & **Random Forest Classifier** (Phân loại rủi ro) |
-
----
-
-## 📊 4. Kết quả thực nghiệm Machine Learning
-
-Mô hình được huấn luyện trên tập dữ liệu học tập mô phỏng theo cấu trúc **UCI Student Performance**, hoàn toàn tách biệt giữa các đặc trưng (features) và biến mục tiêu (target) để **ngăn ngừa rò rỉ dữ liệu (Data Leakage)**:
-
-- **Các đặc trưng đầu vào (Features):** `attendance_rate`, `study_hours`, `assignment_score`, `quiz_score`, `completion_rate`, `previous_score`.
-- **Nhãn dự đoán (Targets):**
-  - Hồi quy: `final_score` (Điểm thi cuối kỳ, thang điểm 0 - 10).
-  - Phân loại: `risk_level` ('Thấp' - An toàn, 'Trung bình' - Cần chú ý, 'Cao' - Nguy cơ trượt môn).
-
-### Chỉ số đánh giá mô hình thực tế:
-
-| Bài toán | Mô hình | Chỉ số đánh giá | Kết quả thực nghiệm |
-| :--- | :--- | :--- | :--- |
-| **Hồi quy điểm số** | Random Forest Regressor (100 cây, max_depth=8) | **MAE** (Sai số tuyệt đối TB) | **0.3016** |
-| | | **RMSE** (Căn bậc hai MSE) | **0.3731** |
-| | | **R² Score** (Độ giải thích) | **0.9545** (95.45%) |
-| **Phân loại rủi ro**| Random Forest Classifier (100 cây, max_depth=8) | **Accuracy** (Độ chính xác) | **95.56%** (Kiểm thử) / 98.0% (Toàn bộ) |
-| | | **Macro Precision** | **0.9525** |
-| | | **Macro Recall** | **0.9605** |
-| | | **Macro F1-Score** | **0.9558** |
-
-### Ma trận nhầm lẫn (Confusion Matrix):
-```
-Thực tế \ Dự đoán    Dự đoán Thấp    Dự đoán Trung bình    Dự đoán Cao
-Lớp Thấp (An toàn)        119                 3                  0
-Lớp Trung bình              3               190                  1
-Lớp Cao (Nguy cơ)           0                 2                132
+Pipeline Python ngoại tuyến (ml/)
+  dữ liệu tổng hợp -> huấn luyện/đánh giá -> model_metrics.json
 ```
 
----
+Pages Functions và các module trong `cloudflare/worker/` là đường xử lý ứng dụng Pages. Repository cũng có `wrangler.jsonc` ở thư mục gốc để cấu hình một Worker riêng; `npm run deploy` hiện triển khai **Pages**, không phải Worker riêng đó. Không nhầm file `src/worker.ts` hoặc cấu hình Worker gốc với entry point Pages Functions.
 
-## 🖥️ 5. Các trang chức năng của Website (8 Trang)
+## Chức năng theo vai trò
 
-1. **Dashboard tổng quan:** Thống kê KPI (tổng SV, điểm TB, tỷ lệ đạt môn, số ca nguy cơ), biểu đồ phân bố điểm số, biểu đồ tỷ lệ rủi ro, bảng sinh viên cần hỗ trợ can thiệp, bộ lọc theo lớp và môn học.
-2. **Quản lý sinh viên:** Bảng sinh viên đầy đủ phân trang, tìm kiếm, lọc theo lớp/mức rủi ro, modal xem hồ sơ học tập chi tiết, chức năng Thêm / Sửa / Xóa sinh viên.
-3. **Phân tích dữ liệu học tập:** Biểu đồ phân tán (Scatter Chart) tương quan giờ học vs điểm thi, chuyên cần vs điểm thi, mạng lưới radar phân tích độ khó từng chủ đề.
-4. **Dự đoán kết quả bằng Machine Learning:** Bộ điều khiển thanh trượt trực quan cho 6 tham số học tập, gọi trực tiếp Edge ML Inference trả về điểm dự đoán, mức rủi ro, xác suất đạt môn, các yếu tố cần cải thiện và khuyến nghị hành động.
-5. **Cá nhân hóa lộ trình học tập:** Tự động sắp xếp các chủ đề yếu lên trước theo 4 cấp độ ưu tiên (Ưu tiên cao &lt; 5đ: học lại cơ bản; Ưu tiên trung bình 5-7đ: luyện tập thêm; Ưu tiên thấp 7-8.5đ: nâng cao; Mở rộng ≥ 8.5đ: chuyên đề). Cho phép sinh viên đánh dấu hoàn thành và cập nhật tiến độ.
-6. **Quản lý dữ liệu:** Upload file CSV, xem trước dữ liệu (preview), kiểm tra lỗi định dạng, lưu trữ file thô lên Cloudflare R2, nạp bản ghi vào D1, xem lịch sử import, tải file mẫu CSV.
-7. **Quản lý mô hình Machine Learning:** Chi tiết metadata mô hình, thuật toán, ngày huấn luyện, số lượng mẫu, bảng metrics MAE/RMSE/R2/Precision/Recall/F1, ma trận nhầm lẫn và biểu đồ mức độ ảnh hưởng của đặc trưng (Feature Importance).
-8. **Cài đặt hệ thống:** Quản lý tài khoản, ma trận phân quyền (RBAC), trạng thái kết nối các dịch vụ Cloudflare (Pages, Workers, D1, R2, AI), hướng dẫn biến môi trường.
+- **Sinh viên:** dashboard cá nhân, dự đoán minh họa, lộ trình học và hồ sơ.
+- **Giảng viên:** các chức năng trên cùng quản lý sinh viên, phân tích, quản lý CSV và xem kết quả phân tích mô hình.
+- **Quản trị viên:** thêm quản lý tài khoản, vai trò, trạng thái tài khoản và cài đặt hệ thống.
 
----
+Các màn hình chính trong ứng dụng gồm Dashboard, Sinh viên, Phân tích, Dự đoán, Lộ trình học, Quản lý dữ liệu, Mô hình ML, Hồ sơ và Cài đặt. Màn hình người dùng nhìn thấy phụ thuộc vào vai trò.
 
-## 🚀 6. Hướng dẫn chạy thử nghiệm Local (Development)
+## Dữ liệu và Machine Learning
 
-Hệ thống được trang bị máy chủ phát triển tích hợp `dev_server.js` sử dụng SQLite nội tại của Node.js để giả lập 100% Cloudflare D1 và Cloudflare R2 mà **không cần tạo tài khoản Cloudflare trước**.
+### Dữ liệu trên website
 
-### Bước 1: Huấn luyện mô hình Machine Learning (Python)
-```bash
-# Huấn luyện mô hình, tính toán metrics và xuất trọng số Edge
-python ml/train_model.py
+- D1 chứa tài khoản và dữ liệu học tập DEMO; migrations Pages nằm trong `cloudflare/migrations/`.
+- Dữ liệu sinh viên và kết quả môn học mẫu không phải hồ sơ người học thật.
+- CSV được tải lên R2 qua ứng dụng. Luồng CSV giới hạn kích thước tệp và số dòng; chi tiết được ghi trong mã xử lý và hướng dẫn tại [RUN.md](./RUN.md).
 
-# Đánh giá chi tiết mô hình
-python ml/evaluate_model.py
-```
+### Hai luồng ML khác nhau
 
-### Bước 2: Biên dịch Frontend React
-```bash
-# Cài đặt thư viện frontend (nếu chưa cài)
-cd frontend
-npm install
+1. **Pipeline Python ngoại tuyến:** `ml/train_model.py` huấn luyện Random Forest Regressor và Classifier trên 450 mẫu tổng hợp, chia 360 mẫu huấn luyện và 90 mẫu kiểm thử.
+2. **Trang Dự đoán trên website:** tạo ước tính DEMO theo heuristic; hiện không nạp mô hình Random Forest đã huấn luyện.
+3. **Trang Mô hình ML:** phân tích CSV được chọn khi có yêu cầu. Mã JavaScript dùng Gaussian Naive Bayes cho phân loại và Ridge Regression cho hồi quy khi CSV có nhãn điểm. Nếu thiếu nhãn thật, hệ thống có thể tạo nhãn DEMO và hiển thị cảnh báo; các metrics đó không phải đánh giá trên ground truth.
 
-# Build mã nguồn thành static bundle cho Cloudflare Pages
-npm run build
-cd ..
-```
+Kết quả của pipeline Python được ghi trong `ml/model_metrics.json`:
 
-### Bước 3: Khởi động máy chủ tích hợp
-```bash
-# Khởi động server (API + D1 SQLite + R2 Storage + Frontend Dashboard)
-node dev_server.js
-```
-Truy cập trình duyệt tại: **http://localhost:8787**
+| Bài toán | Chỉ số trên tập kiểm thử tổng hợp |
+|---|---:|
+| Hồi quy Random Forest | MAE 0.3016; RMSE 0.3731; R² 0.9545 |
+| Hồi quy Linear Regression đối chứng | R² 0.9612 |
+| Phân loại Random Forest | Accuracy 0.9556; Macro Precision 0.9525; Macro Recall 0.9605; Macro F1 0.9558 |
 
-### Bước 4: Chạy bộ kiểm thử tự động (End-to-End Tests)
-```bash
-node --experimental-strip-types tests/test_e2e.js
-```
-Kết quả kiểm thử: **33/33 Tests PASSED (100%)**.
+Ma trận nhầm lẫn của mô hình phân loại (hàng là nhãn thật, cột là nhãn dự đoán; thứ tự **Thấp, Trung bình, Cao**):
 
----
+|  | Dự đoán Thấp | Dự đoán Trung bình | Dự đoán Cao |
+|---|---:|---:|---:|
+| Thực tế Thấp | 23 | 1 | 0 |
+| Thực tế Trung bình | 3 | 36 | 0 |
+| Thực tế Cao | 0 | 0 | 27 |
 
-## ☁️ 7. Hướng dẫn triển khai lên Cloudflare (Production Deployment)
+Linear Regression đối chứng có R² cao hơn Random Forest trong bộ dữ liệu thử nghiệm này. Vì dữ liệu được tổng hợp theo quy tắc mô phỏng và tập kiểm thử chỉ có 90 mẫu, không nên diễn giải các chỉ số trên như chất lượng dự đoán ngoài thực tế.
 
-### Bước 1: Đăng nhập vào Cloudflare CLI (Wrangler)
-```bash
-npx wrangler login
-```
+## Cấu trúc thư mục
 
-### Bước 2: Tạo Cloudflare D1 Database
-```bash
-# Tạo cơ sở dữ liệu D1
-npx wrangler d1 create eduinsight-db
-```
-Lệnh sẽ trả về `database_id` (VD: `4a9b2c1d-1234-5678-abcd-ef0123456789`).
-Mở file `wrangler.jsonc` và cập nhật trường:
-```jsonc
-"d1_databases": [
-  {
-    "binding": "DB",
-    "database_name": "eduinsight-db",
-    "database_id": "<DATABASE_ID_VỪA_TẠO>"
-  }
-]
-```
-
-### Bước 3: Tạo Cloudflare R2 Bucket
-```bash
-# Tạo bucket R2 để lưu file CSV và báo cáo
-npx wrangler r2 bucket create eduinsight-storage
-```
-
-### Bước 4: Chạy Migration và Nạp Seed Data lên D1
-```bash
-# 1. Tạo các bảng cơ sở dữ liệu
-npx wrangler d1 execute eduinsight-db --remote --file=./migrations/0001_initial_schema.sql
-
-# 2. Nạp dữ liệu mẫu ban đầu (60 sinh viên, 4 khóa học, điểm chủ đề và lộ trình)
-npx wrangler d1 execute eduinsight-db --remote --file=./migrations/0002_seed_data.sql
-```
-
-### Bước 5: Build Frontend và Deploy Worker API + Pages
-```bash
-# Build Frontend
-cd frontend
-npm run build
-cd ..
-
-# Deploy toàn bộ hệ thống lên Cloudflare
-npx wrangler deploy
-```
-
-Sau khi deploy thành công, Wrangler sẽ cung cấp URL công khai (VD: `https://eduinsight-api.<your-subdomain>.workers.dev`). Bạn có thể gán Custom Domain hoặc kết nối với Cloudflare Pages tùy ý.
-
----
-
-## 📁 8. Cấu trúc thư mục dự án
-
-```
+```text
 DTDM/
-├── frontend/                   # Ứng dụng Frontend (React, Vite, TypeScript, Tailwind)
-│   ├── src/
-│   │   ├── components/         # Sidebar, Header
-│   │   ├── pages/              # 8 Trang chức năng
-│   │   ├── api.ts              # Client API kết nối Backend
-│   │   ├── types.ts            # TypeScript interfaces
-│   │   ├── App.tsx             # Root layout & routing
-│   │   └── main.tsx            # Entrypoint
-│   ├── dist/                   # Static build output cho Cloudflare Pages
-│   └── package.json
-├── src/                        # Cloudflare Workers Backend
-│   ├── worker.ts               # Router & Controller REST API
-│   ├── edge_ml.ts              # Edge Machine Learning Inference Engine
-│   ├── recommendation.ts       # Quy tắc đề xuất lộ trình sư phạm
-│   └── types.ts                # Data models & bindings
-├── ml/                         # Machine Learning Module (Python)
-│   ├── generate_dataset.py     # Sinh dữ liệu học tập mô phỏng (UCI-like)
-│   ├── train_model.py          # Huấn luyện Random Forest Regressor & Classifier
-│   ├── evaluate_model.py       # Đánh giá MAE, RMSE, R2, Confusion Matrix
-│   ├── predict.py              # CLI / Module suy luận độc lập
-│   ├── model_metrics.json      # Báo cáo kết quả kiểm định mô hình
-│   ├── model_weights.json      # Trọng số xuất bản cho Edge Worker
-│   └── requirements.txt
-├── migrations/                 # Cơ sở dữ liệu Cloudflare D1
-│   ├── 0001_initial_schema.sql # DDL tạo 8 bảng và indexes
-│   └── 0002_seed_data.sql      # DML nạp dữ liệu mẫu thực tế
-├── storage/                    # Thư mục lưu trữ local giả lập D1 & R2
-├── tests/                      # Bộ kiểm thử tự động
-│   └── test_e2e.js             # 33 bài test toàn diện các endpoints & logic
-├── dev_server.js               # Máy chủ local serverless emulator
-├── wrangler.jsonc              # Cấu hình triển khai Cloudflare Wrangler
-├── .env.example                # Mẫu biến môi trường
-├── package.json                # Scripts quản lý dự án
-└── README.md                   # Tài liệu hướng dẫn chi tiết
+├── frontend/
+│   ├── functions/          # Pages Functions: API, OAuth, middleware
+│   └── src/                # React pages, components, API client
+├── cloudflare/
+│   ├── migrations/         # Migrations dùng bởi Pages config
+│   └── worker/             # API, auth, storage, CSV và các file test
+├── ml/                     # Dataset, huấn luyện và metrics Python
+├── migrations/             # Bộ migration riêng trong Wrangler config gốc
+├── src/                    # Mã TypeScript Worker; không phải Pages API entry
+├── .github/workflows/      # Quy trình GitHub Actions
+├── frontend/wrangler.jsonc # Cấu hình Cloudflare Pages, D1 và R2
+├── wrangler.jsonc          # Cấu hình Worker riêng ở thư mục gốc
+├── package.json            # Lệnh npm cấp repository
+├── RUN.md                  # Hướng dẫn chạy, cấu hình và cập nhật
+└── Version.md              # Ghi chú phiên bản
 ```
 
----
+## Chạy dự án
 
-## 👥 9. Đơn vị thực hiện
+Xem [RUN.md](./RUN.md) để cài đặt, khởi động Pages Functions, cấu hình OAuth/secrets và triển khai. Dự án hiện không có `dev_server.js` hay workspace `backend`; không dùng các hướng dẫn chạy Backend Node/Express cũ.
 
-- **Đề tài:** Phân tích dữ liệu học tập và ứng dụng Machine Learning trong dự đoán kết quả, cá nhân hóa lộ trình học tập trên nền tảng Cloudflare
-- **Môn học:** Điện toán đám mây
-- **Năm thực hiện:** 2026
+## Triển khai và các điểm cần xác nhận
+
+- Pages config nằm ở `frontend/wrangler.jsonc`; Pages dùng `cloudflare/migrations/`.
+- Script `npm run deploy` build frontend rồi triển khai Cloudflare Pages.
+- Workflow `.github/workflows/deploy-pages.yml` chạy lệnh migration từ thư mục gốc nhưng không truyền `--config`; trong khi Wrangler config gốc trỏ đến `migrations/`, khác với Pages config. Cần xác nhận/sửa cấu hình workflow trước khi dựa vào bước migration tự động.
+- Root `package.json` vẫn khai báo workspace `backend` và các lệnh `server`/`start`, nhưng thư mục/workspace này không tồn tại trong checkout hiện tại.
+- Repository có các file kiểm thử dưới `cloudflare/worker/`, nhưng chưa khai báo script `npm test`. Không công bố số test đã pass nếu chưa chạy và ghi nhận kết quả.
+- Cấu hình repository không xác minh trạng thái triển khai production, trạng thái bucket public/private hoặc các secrets trên Cloudflare. Hãy xác nhận trong Cloudflare Dashboard trước khi demo.
+- Không thấy cấu hình Workers AI hoặc Cron Triggers trong cấu hình ứng dụng Pages hiện tại.
+
+## Tài liệu liên quan
+
+- [RUN.md](./RUN.md) — hướng dẫn cài đặt, chạy local, cấu hình và deploy.
+- [tong_quan_trang_thai_de_tai_cloud_computing.md](./tong_quan_trang_thai_de_tai_cloud_computing.md) — trạng thái và giới hạn hiện tại.
+- [Version.md](./Version.md) — ghi chú các bản cập nhật.

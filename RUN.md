@@ -1,201 +1,132 @@
-# Hướng dẫn chạy dự án Learnwise (DTDM)
+# Hướng dẫn cài đặt và chạy Learnwise
 
-## Run
+Tài liệu này dành cho repository hiện tại: frontend React chạy cùng Cloudflare Pages Functions, D1 và R2. **Không có Backend Node/Express riêng** và không có workspace `backend`.
 
-### Chạy lần đầu
+## 1. Yêu cầu
 
-Mở PowerShell tại thư mục dự án:
+- Node.js 22 (cùng phiên bản với GitHub Actions) và npm.
+- Python 3 chỉ cần nếu muốn chạy pipeline huấn luyện ngoại tuyến trong `ml/`.
+- Tài khoản Cloudflare chỉ cần cho các bước dùng dịch vụ thật, remote migration hoặc deploy.
 
-``` powershell
+Mở PowerShell tại thư mục repository:
+
+```powershell
 Set-Location C:\xampp\htdocs\DTDM
-npm install
+npm ci
 ```
 
-Lệnh `npm install` cài đặt các thư viện cần thiết được khai báo trong dự
-án.
+Nếu dự án được đặt ở nơi khác, thay đường dẫn bằng thư mục thực tế.
 
-### Terminal 1 --- Backend
+## 2. Chạy ứng dụng local
 
-Mở Terminal thứ nhất:
+### Cách khuyến nghị: Pages Functions cùng frontend
 
-``` powershell
-Set-Location C:\xampp\htdocs\DTDM
-npm run server
+Build frontend trước, sau đó chạy Pages dev:
+
+```powershell
+npm run build
+npm run pages:dev
 ```
 
-Giữ Terminal này mở trong suốt quá trình chạy Backend.
+Mở URL mà Wrangler in ra trong terminal. `pages:dev` chạy nội dung trong `frontend/dist` cùng Pages Functions và bindings được khai báo trong `frontend/wrangler.jsonc`.
 
-### Terminal 2 --- Frontend
+Để tạo database D1 local từ migrations Pages trước khi chạy ứng dụng:
 
-Mở Terminal thứ hai:
+```powershell
+npx wrangler d1 migrations apply learnwise-db --local --config frontend/wrangler.jsonc
+```
 
-``` powershell
-Set-Location C:\xampp\htdocs\DTDM
+Nếu cần đăng nhập Google hoặc gửi email khi chạy local, tạo `frontend\.dev.vars` và điền giá trị phù hợp. Không commit file này:
+
+```dotenv
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+SESSION_SECRET=...
+APP_URL=http://localhost:<port-Wrangler-in-ra>
+GOOGLE_REDIRECT_URI=http://localhost:<port-Wrangler-in-ra>/auth/google/callback
+ADMIN_EMAIL=...
+RESEND_API_KEY=...
+MAIL_FROM=...
+```
+
+`SESSION_SECRET` cần là chuỗi ngẫu nhiên đủ mạnh (ít nhất 32 byte). Đăng nhập Google chỉ hoạt động khi URI callback local khớp với cấu hình OAuth trong Google Cloud. Resend là tùy chọn; cần `RESEND_API_KEY` và `MAIL_FROM` nếu muốn gửi mã đặt lại mật khẩu.
+
+### Chỉ chạy giao diện Vite
+
+```powershell
 npm run dev
 ```
 
-Giữ Terminal này mở trong suốt quá trình chạy Frontend. Truy cập địa chỉ
-mà Vite hiển thị trong Terminal bằng trình duyệt.
+Lệnh này chạy giao diện Vite, không tự khởi động Pages Functions. Cấu hình Vite proxy API tới `http://localhost:8787`; vì vậy các chức năng gọi API sẽ không hoạt động nếu không có API tương ứng chạy tại địa chỉ đó. Để thử ứng dụng đầy đủ, dùng cách Pages dev ở trên.
 
-### Chạy bản build thay cho chế độ dev (tùy chọn)
+## 3. Huấn luyện/đánh giá ML ngoại tuyến (tùy chọn)
 
-Tại thư mục gốc dự án:
+Pipeline Python chỉ phục vụ thử nghiệm mô hình trên dữ liệu tổng hợp; website chưa dùng Random Forest này để trả kết quả ở trang Dự đoán.
 
-``` powershell
-Set-Location C:\xampp\htdocs\DTDM
-npm run build
-npm start
+```powershell
+python -m pip install -r ml/requirements.txt
+python ml/train_model.py
+python ml/evaluate_model.py
 ```
 
-## Cấu hình email đặt lại mật khẩu trên production
+Kết quả huấn luyện được lưu trong thư mục `ml/`. Đọc [README.md](./README.md#dữ-liệu-và-machine-learning) để hiểu cách phân biệt pipeline Python với phân tích CSV trên website.
 
-Ứng dụng gửi mã đặt lại mật khẩu qua Resend. Cloudflare Pages không tự đọc
-file `.env` ở máy phát triển; cần cấu hình hai biến sau trên dự án Pages
-`eduinsight`:
+## 4. Deploy lên Cloudflare Pages
 
-- `RESEND_API_KEY`: API key tạo trong Resend.
-- `MAIL_FROM`: địa chỉ gửi thuộc domain đã xác minh với Resend, ví dụ
-  `Learnwise <noreply@ten-mien-cua-ban.vn>`.
+Trước khi deploy, xác nhận `frontend/wrangler.jsonc` trỏ đến đúng D1 và tên bucket R2 trong tài khoản/môi trường đích. Các lệnh dưới đây có thể thay đổi tài nguyên remote; chỉ chạy khi đã chọn đúng tài khoản và database.
 
-Chạy tại thư mục dự án. Wrangler sẽ yêu cầu nhập từng giá trị; không đưa API
-key vào lệnh, GitHub, mã nguồn hoặc tin nhắn:
+```powershell
+npx wrangler login
+npx wrangler d1 migrations apply learnwise-db --remote --config frontend/wrangler.jsonc
+npm run deploy
+```
 
-``` powershell
+`npm run deploy` build frontend rồi chạy lệnh Pages deploy trong `package.json`. Nó không chạy bộ migration và không deploy Worker riêng được cấu hình ở `wrangler.jsonc` thư mục gốc.
+
+### Secrets và biến môi trường trên Pages
+
+Thiết lập trong Cloudflare Pages project `eduinsight`. Nhập từng giá trị khi Wrangler yêu cầu; không đặt secret trực tiếp vào mã nguồn hoặc dòng lệnh:
+
+```powershell
+npx wrangler pages secret put GOOGLE_CLIENT_ID --project-name=eduinsight
+npx wrangler pages secret put GOOGLE_CLIENT_SECRET --project-name=eduinsight
+npx wrangler pages secret put SESSION_SECRET --project-name=eduinsight
 npx wrangler pages secret put RESEND_API_KEY --project-name=eduinsight
 npx wrangler pages secret put MAIL_FROM --project-name=eduinsight
 ```
 
-Sau khi thêm secrets, triển khai lại Cloudflare Pages để áp dụng cấu hình.
-Nếu dùng `wrangler pages dev` cục bộ, đặt hai biến trong
-`frontend\.dev.vars` (file này không được commit). Địa chỉ Gmail cá nhân
-không thể dùng làm người gửi Resend trừ khi domain đó được xác minh; hãy
-dùng sender address thuộc domain đã xác minh.
+`RESEND_API_KEY` và `MAIL_FROM` chỉ cần nếu bật email đặt lại mật khẩu. `MAIL_FROM` phải là địa chỉ gửi được xác minh với Resend. Một số giá trị không bí mật như `APP_URL` và `GOOGLE_REDIRECT_URI` đang có trong `frontend/wrangler.jsonc`; xác nhận chúng phù hợp môi trường production và URI callback được khai báo trong Google Cloud. Sau khi đổi biến hoặc secret, deploy lại Pages.
 
-## Tải code mới nhất của nhóm từ GitHub
+## 5. Lưu ý về migration và GitHub Actions
 
-Khi một thành viên trong nhóm đã sửa code, commit và push lên GitHub,
-các thành viên còn lại thực hiện các bước dưới đây để tải phiên bản mới
-về máy.
+- Bộ migration dành cho Pages ở `cloudflare/migrations/`; lệnh chạy thủ công ở trên chỉ rõ `--config frontend/wrangler.jsonc`.
+- Có một bộ migration khác ở `migrations/`, được khai báo trong `wrangler.jsonc` gốc. Không dùng lẫn hai bộ này.
+- `.github/workflows/deploy-pages.yml` hiện chạy lệnh migration từ thư mục gốc nhưng không truyền `--config frontend/wrangler.jsonc`. Vì vậy cần kiểm tra cấu hình migration mà workflow thực sự dùng trước khi dựa vào deploy tự động.
+- Sau khi deploy, kiểm tra trạng thái migrations, bindings D1/R2, đăng nhập và API trong môi trường đích. Repository không thể xác nhận trạng thái production hiện tại.
 
-### Bước 1 --- Mở thư mục dự án
+## 6. Kiểm thử
 
-``` powershell
+Repository có các file kiểm thử dưới `cloudflare/worker/`, nhưng `package.json` chưa khai báo script `test`. Không dùng kết quả `33/33` từ tài liệu cũ làm kết quả hiện tại; chỉ báo cáo số test sau khi chạy bộ kiểm thử phù hợp và xác nhận thành công.
+
+`npm run server` và `npm start` hiện gọi workspace `backend`, nhưng workspace đó không tồn tại trong repository. Lệnh `npm run server` đã được thử và npm trả về lỗi “No workspaces found”; không dùng hai lệnh này để khởi động ứng dụng.
+
+## 7. Cập nhật mã nguồn từ GitHub
+
+Kiểm tra thay đổi local trước khi cập nhật để tránh mất công việc chưa commit:
+
+```powershell
 Set-Location C:\xampp\htdocs\DTDM
-```
-
-Nếu dự án nằm ở thư mục khác, thay đường dẫn trên bằng đường dẫn thực
-tế.
-
-### Bước 2 --- Kiểm tra thay đổi đang có trên máy
-
-``` powershell
 git status
-```
-
-Nếu có file đang chỉnh sửa hoặc chưa commit, hãy commit hoặc sao lưu các
-thay đổi cần giữ trước khi cập nhật. Không chạy `git reset --hard` tùy
-tiện vì có thể làm mất code.
-
-### Bước 3 --- Chuyển sang nhánh main
-
-``` powershell
 git switch main
+git pull --ff-only origin main
+npm ci
 ```
 
-Nếu nhóm đang sử dụng một nhánh chung khác, thay `main` bằng tên nhánh
-đó.
+Nếu có thay đổi local cần giữ, hãy commit hoặc sao lưu trước. Nếu nhóm dùng nhánh khác, thay `main` bằng tên nhánh đó. Sau khi cập nhật, có thể kiểm tra:
 
-### Bước 4 --- Lấy thông tin mới nhất từ GitHub
-
-``` powershell
-git fetch origin
-```
-
-### Bước 5 --- Tải code mới nhất
-
-``` powershell
-git pull origin main
-```
-
-Lệnh này cập nhật các commit đã được push lên nhánh `main` của
-repository GitHub về máy tính.
-
-### Bước 6 --- Cập nhật thư viện nếu cần
-
-``` powershell
-npm install
-```
-
-Nên chạy lệnh này nếu có thay đổi trong `package.json` hoặc
-`package-lock.json`, hoặc nếu dự án báo thiếu thư viện.
-
-### Bước 7 --- Kiểm tra phiên bản vừa tải
-
-``` powershell
+```powershell
 git log -5 --oneline
 git status
 ```
 
-Kiểm tra commit mới nhất và trạng thái làm việc của Git. Nếu nhánh đã
-đồng bộ với `origin/main` và không còn thay đổi cục bộ cần xử lý, quá
-trình cập nhật đã hoàn tất.
-
-## Quy trình cập nhật nhanh
-
-Sau khi thành viên khác đã push code lên nhánh `main`, thành viên cần
-cập nhật có thể chạy:
-
-``` powershell
-Set-Location C:\xampp\htdocs\DTDM
-git status
-git switch main
-git pull origin main
-npm install
-```
-
-Chỉ chạy `git pull` sau khi commit của thành viên khác đã được push lên
-GitHub và có trên nhánh `main`.
-
-## Lưu ý khi làm việc nhóm
-
--   Thành viên sửa code cần `git add`, `git commit` và `git push` để đưa
-    thay đổi lên GitHub.
--   Các thành viên khác chỉ tải được commit sau khi commit đó đã được
-    push lên GitHub.
--   Kiểm tra `git status` trước khi pull để tránh ghi đè hoặc gây xung
-    đột với thay đổi đang làm trên máy.
--   Nếu Git báo xung đột (merge conflict), cần xử lý các file được thông
-    báo trước khi tiếp tục.
--   `git pull` chỉ cập nhật mã nguồn; không tự động cập nhật dữ liệu
-    database, cấu hình Cloudflare hoặc các biến môi trường bí mật.
--   Không đưa file `.env` chứa mật khẩu, API key hoặc thông tin bí mật
-    lên GitHub.
--   Nếu Backend và Frontend đang chạy, nhấn `Ctrl + C` trong từng
-    Terminal để dừng trước khi cập nhật lớn; sau đó khởi động lại theo
-    hướng dẫn ở phần Run.
-
-## Các lệnh thường dùng
-
-``` powershell
-# Vào thư mục dự án
-Set-Location C:\xampp\htdocs\DTDM
-
-# Cài thư viện
-npm install
-
-# Chạy Backend
-npm run server
-
-# Chạy Frontend
-npm run dev
-
-# Cập nhật code từ GitHub
-git status
-git switch main
-git fetch origin
-git pull origin main
-npm install
-
-# Kiểm tra commit gần nhất
-git log -5 --oneline
-```
+Git chỉ cập nhật mã nguồn; không tự cập nhật migrations remote, cấu hình Cloudflare hoặc secrets. Không chạy `git reset --hard` để xử lý cập nhật thông thường.
