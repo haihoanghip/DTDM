@@ -1,0 +1,21 @@
+[33mcommit 7c47ecab3b37ed5975299d02bbfa3b859f34d2f0[m
+Author: unknown <Le Thao>
+Date:   Wed Nov 25 11:04:13 2026 +0700
+
+    fix: sync frontend/src with team working build
+
+ frontend/src/App.tsx                     | 324 [32m+++++++++++++++[m[31m--------[m
+ frontend/src/api.ts                      | 268 [32m+++++++++++++[m[31m------[m
+ frontend/src/components/Header.tsx       | 236 [32m++++[m[31m-------------[m
+ frontend/src/components/Sidebar.tsx      | 151 [32m+++++[m[31m------[m
+ frontend/src/pages/DashboardOverview.tsx | 179 [32m++++++++[m[31m-----[m
+ frontend/src/pages/DataAnalytics.tsx     |  43 [32m+[m[31m--[m
+ frontend/src/pages/DataManagement.tsx    |  93 [32m+++[m[31m----[m
+ frontend/src/pages/LearningPath.tsx      |  91 [32m++++[m[31m---[m
+ frontend/src/pages/LoginPage.tsx         | 441 [32m++++++++++++++++[m[31m---------------[m
+ frontend/src/pages/MLModelManagement.tsx | 371 [32m++++++++++++++++++++[m[31m------[m
+ frontend/src/pages/MLPrediction.tsx      |  42 [32m+[m[31m--[m
+ frontend/src/pages/StudentManagement.tsx | 148 [32m+++++++[m[31m----[m
+ frontend/src/pages/SystemSettings.tsx    | 384 [32m++++++++[m[31m-------------------[m
+ frontend/src/types.ts                    | 170 [32m+++++++++[m[31m---[m
+ 14 files changed, 1615 insertions(+), 1326 deletions(-)
