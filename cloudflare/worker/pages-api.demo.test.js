@@ -92,20 +92,31 @@ test("forgot-password handles successful and rejected Resend delivery", async ()
         assert.equal(response.status, 200);
         assert.equal(body.success, true);
 
-        globalThis.fetch = async () => new Response(null, { status: 422 });
-        const rejectedResponse = await handlePublicApiRequest({
-            request: new Request("https://eduinsight.pages.dev/api/auth/forgot-password", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ identifier: account.email }),
-            }),
-            env,
-        });
-        const rejectedBody = await rejectedResponse.json();
+        const rejectedCases = [
+            { providerStatus: 401, responseStatus: 502, message: /API key/i },
+            { providerStatus: 403, responseStatus: 502, message: /quyền gửi/i },
+            { providerStatus: 422, responseStatus: 502, message: /MAIL_FROM.*xác minh/i },
+            { providerStatus: 429, responseStatus: 503, message: /giới hạn tần suất/i },
+        ];
+        for (const rejectedCase of rejectedCases) {
+            globalThis.fetch = async () => Response.json(
+                { name: "test_error", message: "provider detail" },
+                { status: rejectedCase.providerStatus },
+            );
+            const rejectedResponse = await handlePublicApiRequest({
+                request: new Request("https://eduinsight.pages.dev/api/auth/forgot-password", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ identifier: account.email }),
+                }),
+                env,
+            });
+            const rejectedBody = await rejectedResponse.json();
 
-        assert.equal(rejectedResponse.status, 502);
-        assert.match(rejectedBody.error, /Resend/);
-        assert.match(rejectedBody.error, /MAIL_FROM/);
+            assert.equal(rejectedResponse.status, rejectedCase.responseStatus);
+            assert.match(rejectedBody.error, rejectedCase.message);
+            assert.doesNotMatch(rejectedBody.error, /provider detail|test_error/);
+        }
     } finally {
         globalThis.fetch = originalFetch;
     }

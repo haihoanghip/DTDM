@@ -8,6 +8,7 @@ Learnwise là ứng dụng web minh họa phân tích dữ liệu học tập, q
 
 - [Tổng quan](#tổng-quan)
 - [Kiến trúc đang có trong repository](#kiến-trúc-đang-có-trong-repository)
+- [Vì sao chọn Cloudflare](#vì-sao-chọn-cloudflare)
 - [Chức năng theo vai trò](#chức-năng-theo-vai-trò)
 - [Dữ liệu và Machine Learning](#dữ-liệu-và-machine-learning)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
@@ -48,6 +49,18 @@ Pipeline Python ngoại tuyến (ml/)
 ```
 
 Pages Functions và các module trong `cloudflare/worker/` là đường xử lý ứng dụng Pages. Repository cũng có `wrangler.jsonc` ở thư mục gốc để cấu hình một Worker riêng; `npm run deploy` hiện triển khai **Pages**, không phải Worker riêng đó. Không nhầm file `src/worker.ts` hoặc cấu hình Worker gốc với entry point Pages Functions.
+
+## Vì sao chọn Cloudflare
+
+Cloudflare được chọn vì dự án cần một nền tảng cloud có thể phục vụ giao diện web, API, dữ liệu quan hệ và tệp tải lên mà không phải tự quản lý máy chủ. Cách chọn này phù hợp với mục tiêu môn Điện toán đám mây: xây dựng và trình bày một ứng dụng serverless có nhiều dịch vụ liên kết với nhau.
+
+- **Pages** phân phối giao diện React đã build; **Pages Functions** xử lý API và các luồng xác thực ngay trong cùng dự án triển khai.
+- **D1** cung cấp cơ sở dữ liệu SQL cho tài khoản và dữ liệu DEMO, quản lý schema bằng migrations.
+- **R2** lưu các tệp CSV do người dùng tải lên, tách lưu trữ tệp khỏi dữ liệu quan hệ trong D1.
+- **Bindings** kết nối Functions tới D1 và R2 mà không cần tự dựng máy chủ backend riêng.
+- **Wrangler và GitHub Actions** hỗ trợ build, migration và triển khai lặp lại từ mã nguồn.
+
+Cloudflare giúp đơn giản hóa vận hành và thuận tiện cho bản demo, nhưng không đồng nghĩa hệ thống tự động an toàn, miễn phí hoặc sẵn sàng cho production. Cần cấu hình secrets, quyền truy cập, migrations và kiểm tra giới hạn/chi phí theo gói dịch vụ. Trong phạm vi hiện tại, D1/R2 được cấu hình cho ứng dụng; dự án **không sử dụng Workers AI hay Cron Triggers**. Việc chọn Cloudflare cũng không có nghĩa mô hình Random Forest Python đang chạy trên edge: mô hình đó là pipeline ngoại tuyến, còn trang Dự đoán hiện trả kết quả heuristic DEMO.
 
 ## Chức năng theo vai trò
 

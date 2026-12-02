@@ -14,9 +14,14 @@ async function sendEmail(env, to, subject, text) {
         body: JSON.stringify({ from: env.MAIL_FROM, to, subject, text }),
     });
     if (!response.ok) {
+        const providerResult = await response.json().catch(() => null);
         const error = new Error("Email provider rejected the message.");
         error.status = response.status === 429 ? 503 : 502;
         error.providerStatus = response.status;
+        error.providerCode = typeof providerResult?.name === "string" &&
+            /^[A-Za-z0-9_-]{1,64}$/.test(providerResult.name)
+            ? providerResult.name
+            : null;
         throw error;
     }
 }

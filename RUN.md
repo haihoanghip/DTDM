@@ -99,6 +99,8 @@ npx wrangler pages secret put MAIL_FROM --project-name=eduinsight
 
 `RESEND_API_KEY` và `MAIL_FROM` chỉ cần nếu bật email đặt lại mật khẩu. `MAIL_FROM` phải là địa chỉ gửi được xác minh với Resend. Một số giá trị không bí mật như `APP_URL` và `GOOGLE_REDIRECT_URI` đang có trong `frontend/wrangler.jsonc`; xác nhận chúng phù hợp môi trường production và URI callback được khai báo trong Google Cloud. Sau khi đổi biến hoặc secret, deploy lại Pages.
 
+Nếu gửi email thất bại, thông báo sẽ phân biệt các nhóm lỗi Resend: `401` là API key không hợp lệ; `403` là quyền gửi hoặc giới hạn sender; `422` thường là địa chỉ/định dạng `MAIL_FROM` hoặc domain chưa xác minh; `429` là giới hạn tần suất. Kiểm tra sender domain và API key trong Resend, sau đó cập nhật đúng secret/variable trên **Pages project `eduinsight`** (Production hoặc Preview tương ứng). Không gửi API key qua chat hoặc ghi vào log. Lỗi 422 cụ thể có thể được xác nhận trong nhật ký gửi của Resend.
+
 ## 5. Lưu ý về migration và GitHub Actions
 
 - Bộ migration dành cho Pages ở `cloudflare/migrations/`; lệnh chạy thủ công ở trên chỉ rõ `--config frontend/wrangler.jsonc`.

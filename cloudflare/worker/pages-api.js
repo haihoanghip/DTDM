@@ -33,10 +33,18 @@ function errorResponse(error) {
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600
         ? error.status
         : 500;
+    const providerErrors = {
+        400: "Resend từ chối yêu cầu (HTTP 400). Kiểm tra địa chỉ người nhận và định dạng MAIL_FROM.",
+        401: "Resend không chấp nhận API key (HTTP 401). Hãy kiểm tra RESEND_API_KEY trên đúng môi trường Cloudflare Pages.",
+        403: "Resend từ chối quyền gửi (HTTP 403). Kiểm tra quyền của API key và giới hạn sender/domain trong Resend.",
+        422: "Resend không chấp nhận thông tin gửi (HTTP 422). Kiểm tra MAIL_FROM đúng định dạng và domain gửi đã được xác minh trong Resend.",
+        429: "Resend đang giới hạn tần suất gửi (HTTP 429). Hãy đợi rồi thử lại.",
+    };
     return json({
         success: false,
-        error: error.providerStatus
-            ? "Resend từ chối gửi email. Kiểm tra RESEND_API_KEY và MAIL_FROM đã được xác minh với Resend."
+        error: Number.isInteger(error.providerStatus)
+            ? providerErrors[error.providerStatus] ||
+                `Resend từ chối gửi email (HTTP ${error.providerStatus}). Kiểm tra trạng thái dịch vụ và nhật ký gửi trong Resend.`
             : status >= 500
                 ? "Đã xảy ra lỗi máy chủ."
                 : error.message,
@@ -1121,7 +1129,7 @@ export async function handlePublicApiRequest(context) {
             "Pages API request failed:",
             error.name || "Error",
             Number.isInteger(error.providerStatus)
-                ? `Email provider HTTP ${error.providerStatus}`
+                ? `Email provider HTTP ${error.providerStatus}${error.providerCode ? ` (${error.providerCode})` : ""}`
                 : "",
         );
         return errorResponse(error);
